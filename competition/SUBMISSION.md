@@ -5,41 +5,34 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## Track
 
-- Track: <!-- for example opt-gemma or ft-gpt-oss -->
-- Model: <!-- its Hub ID, for example openai/gpt-oss-20b: the same value as extra.model in submission.yaml -->
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
-- Team lead: <!-- @github-handle -->
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Track: `ft-gpt-oss`
+- Model: `openai/gpt-oss-20b`
+- Best-use tracks: none
+- Team lead: @Toasterson
+- Planned branch for the final code: `high-grug`
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+When agents invent their own shorthand, people may no longer be able to tell what the agents agreed to. High Grug tests a different approach: give agents a compact, documented language that humans can help design and audit. We plan to post-train GPT-OSS with Halo on High Grug handoffs and compare it with the base given the same protocol, ordinary-language handoffs, and handoffs where agents can develop conventions of their own. On held-out tasks we will measure successful coordination, tokens per successful task, and how accurately human readers can reconstruct what was agreed.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+Pending training and held-out evaluation.
 
 ## How to reproduce
 
-```bash
-# the one command from run.command in submission.yaml
-```
-
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+Pending a verified rerun command.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+[OpenAI GPT-OSS 20B](https://huggingface.co/openai/gpt-oss-20b) and the author's prior High Grug work.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+This pilot tests task success and human auditability in specific coordination tasks. Its results would not establish alignment outside those tasks.
 
 ## Acknowledgment
 
 <!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->
+- Rules read and accepted by: @Toasterson, 2026-12-02
