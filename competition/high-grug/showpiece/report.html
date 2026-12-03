@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>High Grug · Read the repair</title>
+<style>
+@font-face{font-family:Noto Egyptian;src:url(data:font/woff2;base64,{{FONT}}) format("woff2");font-display:swap}
+:root{color-scheme:dark;--bg:#0d1619;--panel:#132024;--line:#33474a;--ink:#edf0e5;--muted:#a7bdb5;--gold:#efc873;--mint:#9bd5bb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+a{color:var(--mint)}button,summary{font:inherit;cursor:pointer}button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--mint);outline-offset:5px}
+.wrap{width:min(1100px,calc(100% - 32px));margin:auto}
+header{padding:62px 0 52px;border-bottom:1px solid var(--line);background:radial-gradient(ellipse at 75% 0%,#243529,transparent 66%)}
+.tag,.role{color:var(--gold);font:700 .75rem/1.3 ui-monospace,monospace;letter-spacing:.13em;text-transform:uppercase}
+h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.05;letter-spacing:-.035em}
+h1{font-size:clamp(3.2rem,9vw,6.8rem);margin:.18em 0}h2{font-size:clamp(2.4rem,5vw,3.7rem);margin:.16em 0 .34em}
+.intro{margin:0;color:var(--muted);font-size:1.16rem;max-width:65ch}
+main{padding-bottom:56px}section{margin-top:54px;scroll-margin-top:24px}.section-caption{color:var(--muted);max-width:76ch;margin-top:0}
+.hgroup{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap}.toggle{display:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:9px 14px}.js .toggle{display:inline-block}
+.stage{display:grid;grid-template-columns:3.5rem minmax(0,1fr);gap:16px;border-top:1px solid var(--line);padding:23px 0}.stage-index{color:var(--mint);font:1.1rem ui-monospace,monospace;padding-top:4px}
+h3{font:600 1.25rem/1.25 system-ui,sans-serif;margin:4px 0 13px}.words{display:flex;flex-wrap:wrap;gap:10px}
+.word{position:relative;max-width:100%}.symbol{display:flex;align-items:center;gap:.65rem;max-width:100%;border:1px solid #65563a;border-radius:8px;background:#211f1a;color:var(--gold);padding:7px 12px;text-align:left}
+.glyph{font:1.8rem/1.45 Noto Egyptian,sans-serif;display:inline-block;flex:0 0 auto;animation:drift 2.7s ease-in-out infinite}
+.symbol:hover .glyph,.symbol:focus-visible .glyph{animation-play-state:paused}
+@keyframes drift{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.glyph{animation:none}}
+.compact{color:var(--ink);overflow-wrap:anywhere}
+.gloss{position:absolute;z-index:3;left:0;top:100%;min-width:min(17rem,calc(100vw - 64px));max-width:min(23rem,calc(100vw - 64px));display:none;margin-top:5px;padding:9px 11px;border:1px solid var(--gold);border-radius:7px;background:#26261d;color:var(--ink);font-size:.88rem;box-shadow:0 6px 20px #0009}
+.word:hover .gloss,.word:focus-within .gloss,.word.pinned .gloss{display:block}
+.word.dismissed .gloss{display:none}
+.translation{color:var(--muted);margin:.6rem 0 .25rem;padding-left:1.35rem}.js .translation{display:none}.js .show-translations .translation{display:block}
+details{margin-top:12px;color:var(--muted)}summary{color:var(--mint)}pre{padding:.85rem;background:#091114;border:1px solid var(--line);border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:19px;min-width:0}
+.panel h3{margin-top:0}.panel p{color:var(--muted);margin-bottom:0}.bar-row{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(3rem,1fr) 3.5rem;align-items:center;gap:8px;margin:11px 0}.bar-row strong{text-align:right}
+.track{height:7px;border-radius:4px;background:#293c3e}.track span{display:block;height:100%;border-radius:4px;background:var(--gold)}.bar-row:last-of-type .track span{background:var(--mint)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{padding:.55rem .35rem;border-bottom:1px solid var(--line);text-align:left}td:last-child{color:var(--mint);font-weight:bold}
+footer{color:var(--muted);border-top:1px solid var(--line);padding:22px 0 38px;font-size:.9rem}
+@media(max-width:760px){header{padding:34px 0}.cards{grid-template-columns:1fr}.stage{grid-template-columns:2rem minmax(0,1fr);gap:8px}.word{max-width:100%}.gloss{position:fixed;top:auto;bottom:16px;left:16px;right:16px;min-width:0;max-width:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="tag">Halo post-training · High Grug demonstration</div>
+  <h1>Read the repair.</h1>
+  <p class="intro">A tiny dispatch bug, one actual fix, five passing tests. Follow the High Grug decision record and reveal the meaning of every glyph.</p>
+</div></header>
+<main id="report" class="wrap">
+  <section id="transcript" aria-labelledby="transcript-title">
+    <div class="hgroup"><div><div class="tag">01 / transcript harvest</div><h2 id="transcript-title">From failure to review</h2></div>
+    <button class="toggle" type="button" id="translations" aria-pressed="false">Show all translations</button></div>
+    <p class="section-caption">Hover, focus, or tap a glyph for its English translation. Open the evidence to see the actual test output, diff, or automated review. The glyphs are display symbols with assigned meanings; they are not historical translations or model tokens.</p>
+    {{TRANSCRIPT}}
+  </section>
+  <section id="benchmark" aria-labelledby="benchmark-title">
+    <div class="tag">02 / benchmark</div><h2 id="benchmark-title">Where the cost went</h2>
+    <div class="cards">
+      <article class="panel">
+        <h3>Same message, four renderings</h3>
+        <div aria-label="Stock GPT-OSS message-token counts across 36 cases">{{BARS}}</div>
+        <p>Positional High Grug saves {{SAVING}} over this concise English rendering. This is message text only, with no chat scaffolding, generated reasoning, or receiver call. The positional variant was not trained or scored in a model run.</p>
+      </article>
+      <article class="panel">
+        <h3>Exact handoffs recovered</h3>
+        <table><thead><tr><th scope="col">High Grug sender</th><th scope="col">Model receiver</th><th scope="col">Strict decoder</th></tr></thead><tbody>{{REPLAY}}</tbody></table>
+        <p>The decoder replays the same saved labeled packets, without repairs or a second model call. It fixes a receiver bottleneck on this corpus; the two senders still tie.</p>
+      </article>
+    </div>
+  </section>
+  <section id="method" aria-labelledby="method-title">
+    <div class="tag">03 / method</div><h2 id="method-title">What was captured</h2>
+    <p class="section-caption">The harness runs a real Python test suite before and after a one-line repair. It captures exit codes, test output, a unified diff, and an AST review. It pairs these with authored, public High Grug decision summaries and English glosses. This is a worked example rather than a claim that a model performed the repair or emitted private reasoning.</p>
+    <p class="section-caption">For this exhibit, the compact ASCII decision summaries use <strong>{{COMPACT_TOKENS}} tokens</strong> and their English glosses use <strong>{{GLOSS_TOKENS}}</strong>. These are two authored renderings of this transcript. The counts exclude evidence blocks and display glyphs.</p>
+    <p class="section-caption">The separate replay covers 36 synthetic handoffs at seeds 42, 43, and 44. Raw message lengths use the stock GPT-OSS 20B tokenizer at revision <code>{{REVISION}}</code>. The historical custom token-ID decoder and human audit were not evaluated.</p>
+    <details><summary>Embedded glyph font license</summary><pre>{{FONT_LICENSE}}</pre></details>
+  </section>
+</main>
+<footer><div class="wrap">High Grug pilot · Handoff transcript and protocol benchmark · <a href="#transcript">Back to transcript</a></div></footer>
+<script>
+document.documentElement.classList.add('js');
+const report = document.getElementById('report');
+const translations = document.getElementById('translations');
+translations.addEventListener('click', () => {
+  const show = report.classList.toggle('show-translations');
+  translations.setAttribute('aria-pressed', String(show));
+  translations.textContent = show ? 'Hide full translations' : 'Show all translations';
+});
+const symbols = Array.from(document.querySelectorAll('.symbol'));
+function close(symbol) {
+  symbol.parentElement.classList.remove('pinned');
+  symbol.setAttribute('aria-expanded', 'false');
+}
+for (const symbol of symbols) {
+  const word = symbol.parentElement;
+  symbol.addEventListener('click', () => {
+    const open = !word.classList.contains('pinned');
+    symbols.forEach(close);
+    word.classList.toggle('dismissed', !open);
+    word.classList.toggle('pinned', open);
+    symbol.setAttribute('aria-expanded', String(open));
+  });
+  word.addEventListener('mouseleave', () => word.classList.remove('dismissed'));
+  symbol.addEventListener('focus', () => word.classList.remove('dismissed'));
+  symbol.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      close(symbol);
+      word.classList.add('dismissed');
+    }
+  });
+}
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.word')) symbols.forEach(close);
+});
+</script>
+</body>
+</html>

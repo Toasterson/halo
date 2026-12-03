@@ -37,3 +37,15 @@ With `--tokenizer tokenizer.json`, the script also counts the same 36 handoff co
 | Unlabeled positional candidate | 480 | `HOLD\|tray-57\|studio-58\|10:05` |
 
 The labeled packet is smaller than JSON but larger than concise English. The positional candidate saves 4.8% versus this English rendering; it was counted as text only. No model was trained on it, and this replay does not use the earlier custom vocabulary or token-ID decoder.
+
+## Interactive showpiece
+
+`showpiece/harvest.py` runs a toy dispatch repair, captures test output, the diff and an automated AST review, and renders a self-contained HTML report. It maps public decision summaries to animated glyphs with English translations. The resulting `transcript.jsonl` keeps the structured events and evidence separate from the presentation.
+
+```bash
+python competition/high-grug/showpiece/harvest.py \
+  high-grug-42.json high-grug-43.json high-grug-44.json \
+  --tokenizer tokenizer.json --font glyphs.woff2 --output /tmp/high-grug-showpiece
+```
+
+Use the same pinned GPT-OSS tokenizer and the `tokenizers` package. The font is a Google Fonts WOFF2 subset of Noto Sans Egyptian Hieroglyphs (`𓂀𓈖𓇋𓂝𓉐𓅓𓏏𓊹`); place its `OFL.txt` beside it. The generated `index.html` embeds the font and needs no external assets. The generated `README.md` declares a Hugging Face Static Space.
