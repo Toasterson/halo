@@ -67,15 +67,18 @@ def write_jsonl(path, rows):
             output.write(json.dumps(row) + "\n")
 
 
+def heldout_handoffs():
+    return handoffs(EVAL_FAMILIES, (57, 64, 79), ("10:05", "15:35"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_dir", type=Path)
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     train = handoffs(TRAIN_FAMILIES, (12, 25, 38, 41), ("09:15", "13:40"))
-    held_out = handoffs(EVAL_FAMILIES, (57, 64, 79), ("10:05", "15:35"))
     write_jsonl(args.output_dir / "train.jsonl", map(training_row, train))
-    write_jsonl(args.output_dir / "heldout.jsonl", held_out)
+    write_jsonl(args.output_dir / "heldout.jsonl", heldout_handoffs())
 
 
 if __name__ == "__main__":

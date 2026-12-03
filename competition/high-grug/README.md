@@ -22,3 +22,18 @@ Each condition used the same 36 held-out cases at seeds 42, 43, and 44. The rece
 | Model-proposed convention | 0 / 0 / 0 | 0/108 | 6,169 | 92,227 |
 
 Both supplied High Grug senders produced the exact packet in 108/108 attempts. The adapter reduced its sender generation tokens by 25.0% relative to the prompted base, but did not improve receiver accuracy. End to end, the adapted arm used 28.0% more tokens than ordinary English and recovered fewer handoffs. The model-proposed condition used one proposal per seed, not interactive negotiation. The custom decoder and human audit were not tested.
+
+## Decoder replay and message length
+
+`python competition/high-grug/replay.py high-grug-42.json high-grug-43.json high-grug-44.json` replays the saved sender outputs with a strict text decoder for the pilot packet. It does not use the facts to repair a packet. The decoder recovered all four exact fields in 108/108 attempts for each supplied-protocol sender, versus 29/108 per sender with the model receiver. This retrospective result isolates a receiver failure on this corpus; it does not compare a deterministic High Grug receiver fairly against every original arm or show a training advantage.
+
+With `--tokenizer tokenizer.json`, the script also counts the same 36 handoff contents rendered four ways, without chat scaffolding, reasoning, or receiver tokens. The reference tokenizer is GPT-OSS 20B revision `6cee5e81ee83917806bbde320786a8fb61efebee` (`tokenizer.json` SHA-256 `0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3`).
+
+| Message rendering | Tokens, 36 cases | Example |
+| --- | ---: | --- |
+| Concise English | 504 | `Hold tray-57 for studio-58 at 10:05.` |
+| Compact JSON | 840 | `{"action":"HOLD","item":"tray-57","place":"studio-58","slot":"10:05"}` |
+| Labeled High Grug | 648 | `ACTION HOLD \| ITEM tray-57 \| PLACE studio-58 \| SLOT 10:05` |
+| Unlabeled positional candidate | 480 | `HOLD\|tray-57\|studio-58\|10:05` |
+
+The labeled packet is smaller than JSON but larger than concise English. The positional candidate saves 4.8% versus this English rendering; it was counted as text only. No model was trained on it, and this replay does not use the earlier custom vocabulary or token-ID decoder.
