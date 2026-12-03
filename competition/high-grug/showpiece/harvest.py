@@ -107,32 +107,37 @@ def harvest():
     return [
         {
             "role": "Tester", "title": "Reproduce the bug",
-            "tokens": [("observe", "fail HOLD,UNKNOWN", "HOLD and unknown actions incorrectly dispatched."),
-                       ("run", "test exit=1", "The original test process exited with code 1.")],
+            "tokens": [("observe", "OBS|HOLD,UNKNOWN|FAIL", "HOLD and unknown actions incorrectly dispatched."),
+                       ("run", "RUN|TEST|1", "The original test process exited with code 1.")],
+            "message": ("REPORT|FAIL|2", "Two tests fail in the original code."),
             "evidence": failed,
         },
         {
             "role": "Engineer", "title": "Diagnose the guard",
-            "tokens": [("infer", "allow !=RETURN", "The negative guard lets through every action except RETURN."),
-                       ("rule", "require MOVE", "Only explicit MOVE permission can dispatch."),
-                       ("check", "keep item==requested", "The item must still match the request.")],
+            "tokens": [("infer", "INFER|GUARD|NOT_RETURN", "The negative guard lets through every action except RETURN."),
+                       ("rule", "RULE|ALLOW_MOVE_ONLY", "Only explicit MOVE permission can dispatch."),
+                       ("check", "CHECK|ITEM_MATCH", "The item must still match the request.")],
+            "message": ("PROPOSE|GUARD|MOVE_ONLY", "Change the guard to allow MOVE only."),
             "evidence": BUGGY,
         },
         {
             "role": "Engineer", "title": "Make the smallest repair",
-            "tokens": [("edit", "guard ==MOVE", "Replace the permissive guard with an explicit MOVE check.")],
+            "tokens": [("edit", "EDIT|GUARD|EQ_MOVE", "Replace the permissive guard with an explicit MOVE check.")],
+            "message": ("PATCH|DISPATCH|1_LINE", "Applied a one-line patch to the dispatch guard."),
             "evidence": diff,
         },
         {
             "role": "Automated reviewer", "title": "Check what the patch preserved",
-            "tokens": [("review", "AST signature same", "The function name and parameter list are unchanged."),
-                       ("check", "MOVE & item match", "The revised expression requires MOVE and item equality.")],
+            "tokens": [("review", "REVIEW|AST|SIGNATURE_SAME", "The function name and parameter list are unchanged."),
+                       ("check", "CHECK|MOVE,ITEM_MATCH", "The revised expression requires MOVE and item equality.")],
+            "message": ("VERDICT|ACCEPT|GUARD", "The automated review accepted the guard change."),
             "evidence": reviewed,
         },
         {
             "role": "Tester", "title": "Verify the repair",
-            "tokens": [("run", "test exit=0", "The repaired test process exited with code 0."),
-                       ("done", "5/5 pass", "All five tests passed: four regression/guard cases plus the allowed MOVE.")],
+            "tokens": [("run", "RUN|TEST|0", "The repaired test process exited with code 0."),
+                       ("done", "DONE|TEST|5/5", "All five tests passed: four regression/guard cases plus the allowed MOVE.")],
+            "message": ("REPORT|PASS|5", "All five tests passed after the patch."),
             "evidence": passed,
         },
     ]
@@ -156,14 +161,23 @@ def transcript_html(events):
                 <span id="{key}" class="gloss" role="tooltip">{html.escape(gloss)}</span>
               </span>""")
             glosses.append(f"<li>{html.escape(gloss)}</li>")
+        message, message_gloss = event["message"]
+        role = event["role"]
         cards.append(f"""
-          <article class="stage">
+          <article class="stage" data-speaker="{html.escape(role, quote=True)}">
             <span class="stage-index">{index:02}</span>
-            <div><span class="role">{html.escape(event['role'])}</span>
-              <h3>{html.escape(event['title'])}</h3>
-              <div class="words">{''.join(parts)}</div>
-              <ul class="translation">{''.join(glosses)}</ul>
-              <details><summary>Inspect harvested evidence</summary><pre>{html.escape(event['evidence'])}</pre></details>
+            <div class="turn"><span class="role">{html.escape(role)}</span>
+              <div class="reasoning-card">
+                <span class="card-label">Reasoning</span>
+                <div class="words">{''.join(parts)}</div>
+                <ul class="translation">{''.join(glosses)}</ul>
+              </div>
+              <div class="message-card">
+                <h3>{html.escape(event['title'])}</h3>
+                <code>{html.escape(message)}</code>
+                <p class="translation">{html.escape(message_gloss)}</p>
+                <details><summary>Inspect harvested evidence</summary><pre>{html.escape(event['evidence'])}</pre></details>
+              </div>
             </div>
           </article>""")
     return "".join(cards)
@@ -201,7 +215,7 @@ def render(args):
         raise ValueError("Expected an Egyptian Hieroglyphs WOFF2 subset")
     license_text = args.font.with_name("OFL.txt").read_text(encoding="utf-8")
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
-    compact = "\n".join(" | ".join(token[1] for token in event["tokens"]) for event in events)
+    compact = "\n".join(token[1] for event in events for token in event["tokens"])
     gloss = "\n".join(" ".join(token[2] for token in event["tokens"]) for event in events)
     compact_tokens, gloss_tokens = [
         len(tokenizer.encode(text, add_special_tokens=False).ids) for text in (compact, gloss)

@@ -18,7 +18,9 @@ h1{font-size:clamp(3.2rem,9vw,6.8rem);margin:.18em 0}h2{font-size:clamp(2.4rem,5
 .intro{margin:0;color:var(--muted);font-size:1.16rem;max-width:65ch}
 main{padding-bottom:56px}section{margin-top:54px;scroll-margin-top:24px}.section-caption{color:var(--muted);max-width:76ch;margin-top:0}
 .hgroup{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap}.toggle{display:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:9px 14px}.js .toggle{display:inline-block}
+.view-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px}.toggle[aria-pressed=true]{border-color:var(--mint);color:var(--mint)}
 .stage{display:grid;grid-template-columns:3.5rem minmax(0,1fr);gap:16px;border-top:1px solid var(--line);padding:23px 0}.stage-index{color:var(--mint);font:1.1rem ui-monospace,monospace;padding-top:4px}
+.turn{min-width:0;max-width:53rem}.reasoning-card,.message-card{border:1px solid var(--line);border-radius:12px;padding:13px 16px;margin-top:8px}.reasoning-card{background:#101c1f;border-style:dashed}.message-card{background:var(--panel);border-left:3px solid var(--mint)}.stage[data-speaker=Engineer] .message-card{border-left-color:var(--gold)}.stage[data-speaker="Automated reviewer"] .message-card{border-left-color:#a8b6f1}.card-label{display:block;color:var(--muted);font-size:.81rem;margin-bottom:.45rem}.message-card>code{overflow-wrap:anywhere;color:var(--mint)}.hide-reasoning .reasoning-card{display:none}
 h3{font:600 1.25rem/1.25 system-ui,sans-serif;margin:4px 0 13px}.words{display:flex;flex-wrap:wrap;gap:10px}
 .word{position:relative;max-width:100%}.symbol{display:flex;align-items:center;gap:.65rem;max-width:100%;border:1px solid #65563a;border-radius:8px;background:#211f1a;color:var(--gold);padding:7px 12px;text-align:left}
 .glyph{font:1.8rem/1.45 Noto Egyptian,sans-serif;display:inline-block;flex:0 0 auto;animation:drift 2.7s ease-in-out infinite}
@@ -43,12 +45,15 @@ footer{color:var(--muted);border-top:1px solid var(--line);padding:22px 0 38px;f
 <header><div class="wrap">
   <div class="tag">Halo post-training · High Grug demonstration</div>
   <h1>Read the repair.</h1>
-  <p class="intro">A tiny dispatch bug, one actual fix, five passing tests. Follow the High Grug decision record and reveal the meaning of every glyph.</p>
+  <p class="intro">The dispatch room in positional High Grug: a tester, an engineer and an automated reviewer take a tiny bug from red to green.</p>
+  <div class="view-controls" role="group" aria-label="Group chat display options">
+    <button class="toggle" type="button" id="reasoning" aria-controls="transcript" aria-pressed="true">Reasoning cards</button>
+    <button class="toggle" type="button" id="translations" aria-controls="transcript" aria-pressed="false">English subtext</button>
+  </div>
 </div></header>
 <main id="report" class="wrap">
   <section id="transcript" aria-labelledby="transcript-title">
-    <div class="hgroup"><div><div class="tag">01 / transcript harvest</div><h2 id="transcript-title">From failure to review</h2></div>
-    <button class="toggle" type="button" id="translations" aria-pressed="false">Show all translations</button></div>
+    <div class="tag">01 / group chat</div><h2 id="transcript-title">Dispatch room</h2>
     <p class="section-caption">Hover, focus, or tap a glyph for its English translation. Open the evidence to see the actual test output, diff, or automated review. The glyphs are display symbols with assigned meanings; they are not historical translations or model tokens.</p>
     {{TRANSCRIPT}}
   </section>
@@ -80,10 +85,14 @@ footer{color:var(--muted);border-top:1px solid var(--line);padding:22px 0 38px;f
 document.documentElement.classList.add('js');
 const report = document.getElementById('report');
 const translations = document.getElementById('translations');
+const reasoning = document.getElementById('reasoning');
 translations.addEventListener('click', () => {
   const show = report.classList.toggle('show-translations');
   translations.setAttribute('aria-pressed', String(show));
-  translations.textContent = show ? 'Hide full translations' : 'Show all translations';
+});
+reasoning.addEventListener('click', () => {
+  const hide = report.classList.toggle('hide-reasoning');
+  reasoning.setAttribute('aria-pressed', String(!hide));
 });
 const symbols = Array.from(document.querySelectorAll('.symbol'));
 function close(symbol) {

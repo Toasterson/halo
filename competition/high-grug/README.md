@@ -49,3 +49,9 @@ python competition/high-grug/showpiece/harvest.py \
 ```
 
 Use the same pinned GPT-OSS tokenizer and the `tokenizers` package. The font is a Google Fonts WOFF2 subset of Noto Sans Egyptian Hieroglyphs (`𓂀𓈖𓇋𓂝𓉐𓅓𓏏𓊹`); place its `OFL.txt` beside it. The generated `index.html` embeds the font and needs no external assets. The generated `README.md` declares a Hugging Face Static Space.
+
+## Shared adapter for positional reasoning
+
+Run `python competition/high-grug/reasoning_data.py /tmp/high-grug-reasoning` to generate 1,296 supervised examples: 432 dispatch author traces and 864 reviewer traces. Both roles use one adapter and are named only in the system prompt. The author records observed facts, the rule and the proposed action; the reviewer identifies the first incorrect field group and returns the corrected action. For training, use the settings in `sft.yaml` with the generated training split, 192 steps, six warmup steps, and a checkpoint at step 192.
+
+The separate held-out file contains 288 facts from four other scenario families. Each has both a valid and a corrupted candidate; 96 corruptions affect observations, 96 affect rules, and 96 affect the decision. `reasoning_eval.py` evaluates either role, optionally sharded, comparing the same pinned native GPT-OSS with the adapter disabled and enabled. A failure to finish or a nonmatching whole trace counts as a failure. The new training run is separate from the previous published-in-repo pilot results.
