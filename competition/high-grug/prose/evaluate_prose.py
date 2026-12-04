@@ -1,0 +1,345 @@
+"""Paired base vs. trained blind raw-token handoff evaluator for High Grug prose v0.3."""
+
+import argparse
+import gc
+import hashlib
+import json
+from pathlib import Path
+
+import torch
+from peft import PeftModel
+from safetensors import safe_open
+from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
+
+from corpus import HELD_OUT, MODEL, PROMPTS, REVISION, encoded_input, messages
+from halo_prose import BASE_VOCAB, DEFAULT_GLYPHS, checkpoint_shape, verify_ids
+from prototype import CONCEPTS, FORMS, decode_document, encode_document
+
+PLACEHOLDER = "HG_TRANSPORT_ANCHOR_836671"
+WIRE_CONTROLS = tuple(range(199998, BASE_VOCAB))
+
+BASE_DICTIONARY = (
+    "High Grug prose v0.3. Heads precede operands, with no spaces outside literals. "
+    "An expression is a concept, a literal, or a head plus its fixed number of operands. "
+    "A document begins with its genre, contains ordered clauses, and ends with end. "
+    "A literal starts with literal and ends with literal-end; use escape before either reserved "
+    "character if it occurs inside the literal. Copy unseen names, numbers, and units verbatim "
+    "inside literals without leading spaces. "
+    "Concepts: " + "; ".join(f"{glyph}={name}" for name, glyph in CONCEPTS.items())
+    + ". Heads and framing: "
+    + "; ".join(
+        f"{glyph}={name}" + (f"/{arity}" if arity is not None else "")
+        for name, (glyph, arity) in FORMS.items()
+    )
+)
+
+
+def index_of(ids, pattern):
+    return next(
+        (index for index in range(len(ids) - len(pattern) + 1) if ids[index : index + len(pattern)] == pattern),
+        None,
+    )
+
+
+def role_messages(role, payload, with_dictionary=False):
+    if not with_dictionary:
+        return messages(role, payload)
+    return [
+        {"role": "system", "content": f"{BASE_DICTIONARY}\n{PROMPTS[role]}"},
+        {"role": "user", "content": payload},
+    ]
+
+
+def prefix(tokenizer, role, text, with_dictionary=False):
+    rendered = tokenizer.apply_chat_template(
+        role_messages(role, text, with_dictionary=with_dictionary),
+        tokenize=False,
+        add_generation_prompt=True,
+        reasoning_effort="low",
+    )
+    return tokenizer.encode(rendered, add_special_tokens=False)
+
+
+def receiver_ids(tokenizer, role, packet, expected_fingerprint, with_dictionary=False):
+    if packet["fingerprint"] != expected_fingerprint:
+        raise ValueError("Sender and receiver tokenizer fingerprints differ")
+    payload = packet["ids"]
+    if not payload or any(token < 0 or token >= len(tokenizer) or token in WIRE_CONTROLS for token in payload):
+        raise ValueError("Missing payload or disallowed Harmony ID in packet")
+    frame = prefix(tokenizer, role, PLACEHOLDER, with_dictionary=with_dictionary)
+    anchor = tokenizer.encode(PLACEHOLDER, add_special_tokens=False)
+    index = index_of(frame, anchor)
+    if index is None or index_of(frame[index + len(anchor) :], anchor) is not None:
+        raise ValueError("The Harmony user payload has no unique token boundary")
+    framed = frame[:index] + payload + frame[index + len(anchor) :]
+    if framed[index : index + len(payload)] != payload:
+        raise ValueError("The receiver input changed the payload token array")
+    return framed, index
+
+
+def generate(model, tokenizer, prompt_ids, glyph_ids):
+    ids = torch.tensor([prompt_ids], device=model.device)
+    with torch.inference_mode():
+        output = model.generate(
+            input_ids=ids,
+            attention_mask=torch.ones_like(ids),
+            max_new_tokens=512,
+            do_sample=True,
+            temperature=0.2,
+            top_p=0.9,
+        )[0, ids.shape[1] :].tolist()
+    opening = tokenizer.encode("<|channel|>final<|message|>", add_special_tokens=False)
+    analysis = tokenizer.encode("<|channel|>analysis<|message|>", add_special_tokens=False)
+    start = index_of(output, opening)
+    analysis_start = index_of(output, analysis)
+    end = tokenizer.convert_tokens_to_ids("<|return|>")
+    end_analysis = tokenizer.convert_tokens_to_ids("<|end|>")
+    measured = []
+    if start is not None and analysis_start is not None:
+        a = analysis_start + len(analysis)
+        if end_analysis in output[a:start]:
+            measured = output[a : output.index(end_analysis, a, start)]
+    final_ids = []
+    if start is not None:
+        start += len(opening)
+        final_ids = output[start : output.index(end, start)] if end in output[start:] else output[start:]
+    return {
+        "text": tokenizer.decode(final_ids, skip_special_tokens=False, clean_up_tokenization_spaces=False),
+        "ids": final_ids,
+        "complete": bool(output and output[-1] == end and final_ids),
+        "input_tokens": len(prompt_ids),
+        "generated_tokens": len(output),
+        "analysis_tokens": len(measured),
+        "analysis_glyphs": sum(token in glyph_ids for token in measured),
+    }
+
+
+def check_wire(text):
+    try:
+        return decode_document(text)
+    except (ValueError, TypeError):
+        return None
+
+
+def compare_tree(left, right):
+    return json.dumps(left, ensure_ascii=False) == json.dumps(right, ensure_ascii=False)
+
+
+def verify_reloaded_weights(model, checkpoint, expected_ids):
+    with safe_open(checkpoint / "adapter_model.safetensors", framework="pt", device="cpu") as stored:
+        slot_checks = (
+            ("embed_tokens", model.get_input_embeddings()),
+            ("lm_head", model.get_output_embeddings()),
+        )
+        for name, layer in slot_checks:
+            key = next(key for key in stored.keys() if key.endswith(f".{name}.weight"))
+            weight = stored.get_slice(key)
+            active = layer.weight
+            if active.device.type != "cuda":
+                raise ValueError(f"Active {name} matrix did not load onto the H200")
+            for token in (0, expected_ids[0], expected_ids[-1]):
+                expected = weight[token : token + 1].to(dtype=active.dtype)
+                if not torch.equal(active[token : token + 1].detach().cpu(), expected):
+                    raise ValueError(f"Active {name} row {token} differs from the saved adapter")
+
+
+def handoff(model, tokenizer, stock, glyph_ids, fingerprint, row, with_dictionary=False):
+    source = encoded_input(row["genre"], row["prose"])
+    sent = generate(model, tokenizer, prefix(tokenizer, "encode", source, with_dictionary=with_dictionary), glyph_ids)
+    packet = {"fingerprint": fingerprint, "ids": sent["ids"]}
+    expected = (row["genre"], row["clauses"])
+    wire_struct = check_wire(sent["text"])
+    result = {
+        "suite": row.get("suite", "original"),
+        "title": row["title"],
+        "prose": row["prose"],
+        "expected": expected,
+        "concise_english": row["concise"],
+        "encode": sent,
+        "verified_wire_structure": wire_struct,
+        "packet_canonical": sent["complete"] and sent["text"] == encode_document(*expected),
+        "packet_meaning": sent["complete"] and compare_tree(wire_struct, expected),
+        "model_reader_exact": False,
+        "reader_matches_packet": False,
+        "glyph_reply_exact": False,
+        "transport_exact": False,
+        "english_tokens": len(stock.encode(row["prose"], add_special_tokens=False)),
+        "concise_english_tokens": len(stock.encode(row["concise"], add_special_tokens=False)),
+    }
+    try:
+        read_ids, read_position = receiver_ids(
+            tokenizer, "read", packet, fingerprint, with_dictionary=with_dictionary
+        )
+        reply_ids, reply_position = receiver_ids(
+            tokenizer, "reply", packet, fingerprint, with_dictionary=with_dictionary
+        )
+    except ValueError as error:
+        result["transport_error"] = str(error)
+        return result
+    result.update({
+        "transport_exact": True,
+        "reader_payload_start": read_position,
+        "reply_payload_start": reply_position,
+    })
+    result["read"] = generate(model, tokenizer, read_ids, glyph_ids)
+    result["reply"] = generate(model, tokenizer, reply_ids, glyph_ids)
+    try:
+        recovered = json.loads(result["read"]["text"])
+        rec_pair = (recovered.get("genre"), recovered.get("clauses"))
+        result["model_reader_exact"] = bool(
+            result["read"]["complete"] and isinstance(recovered, dict) and compare_tree(rec_pair, expected)
+        )
+        result["reader_matches_packet"] = bool(
+            result["read"]["complete"]
+            and isinstance(recovered, dict)
+            and wire_struct is not None
+            and compare_tree(rec_pair, wire_struct)
+        )
+    except (ValueError, TypeError):
+        pass
+    result["glyph_reply_exact"] = bool(
+        result["reply"]["complete"]
+        and compare_tree(check_wire(result["reply"]["text"]), (row["genre"], row["clauses"][-1:]))
+    )
+    return result
+
+
+def english_probes(model, tokenizer, glyph_ids):
+    prompts = (
+        ("What is 17 plus 25?", "42"),
+        ("What is the capital of France?", "Paris"),
+        ("Convert 3 hours into minutes.", "180"),
+    )
+    out = []
+    for question, needle in prompts:
+        rendered = tokenizer.apply_chat_template(
+            [{"role": "user", "content": question}],
+            tokenize=False,
+            add_generation_prompt=True,
+            reasoning_effort="low",
+        )
+        ids = tokenizer.encode(rendered, add_special_tokens=False)
+        gen = generate(model, tokenizer, ids, glyph_ids)
+        leaked_glyphs = sum(token in glyph_ids for token in gen["ids"])
+        out.append({
+            "question": question,
+            "expected_contains": needle,
+            "answer": gen["text"],
+            "passed": bool(gen["complete"] and needle.lower() in gen["text"].lower() and leaked_glyphs == 0),
+            "leaked_glyphs": leaked_glyphs,
+        })
+    return out
+
+
+def summarize(cases, probes):
+    n = len(cases)
+    full_pass = sum(
+        c["transport_exact"] and c["packet_meaning"] and c["model_reader_exact"] and c["glyph_reply_exact"]
+        for c in cases
+    )
+    return {
+        "trials": n,
+        "end_to_end_exact": full_pass,
+        "end_to_end_pct": round(100.0 * full_pass / n, 2) if n else 0.0,
+        "transport_exact": sum(c["transport_exact"] for c in cases),
+        "writer_exact": sum(c["packet_meaning"] for c in cases),
+        "reader_gold_exact": sum(c["model_reader_exact"] for c in cases),
+        "reply_exact": sum(c["glyph_reply_exact"] for c in cases),
+        "wire_tokens": sum(len(c["encode"]["ids"]) for c in cases),
+        "concise_english_tokens": sum(c["concise_english_tokens"] for c in cases),
+        "full_english_tokens": sum(c["english_tokens"] for c in cases),
+        "total_pipeline_tokens": sum(
+            c[r]["input_tokens"] + c[r]["generated_tokens"]
+            for c in cases
+            for r in ("encode", "read", "reply")
+            if r in c
+        ),
+        "english_probes_passed": sum(p["passed"] for p in probes),
+        "english_probes_total": len(probes),
+    }
+
+
+def run_arm(name, model, tokenizer, stock, glyph_ids, fingerprint, seeds, with_dictionary):
+    cases = []
+    for seed in seeds:
+        for row in HELD_OUT:
+            set_seed(seed)
+            res = handoff(model, tokenizer, stock, glyph_ids, fingerprint, row, with_dictionary=with_dictionary)
+            cases.append({"seed": seed, **res})
+            print(
+                f"HIGH_GRUG_PROSE_{name.upper()}",
+                seed,
+                row["suite"],
+                row["title"],
+                {k: res[k] for k in ("packet_meaning", "transport_exact", "model_reader_exact", "glyph_reply_exact")},
+                flush=True,
+            )
+    set_seed(42)
+    probes = english_probes(model, tokenizer, glyph_ids)
+    return {"summary": summarize(cases, probes), "english_probes": probes, "cases": cases}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adapter", type=Path, help="Path to trained Halo adapter checkpoint")
+    parser.add_argument("--skip-base", action="store_true", help="Run adapter arm only")
+    parser.add_argument("--glyphs", type=Path, default=DEFAULT_GLYPHS)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--seeds", nargs="+", type=int, default=(42, 43, 44))
+    args = parser.parse_args()
+    if args.skip_base and not args.adapter:
+        parser.error("--skip-base requires --adapter")
+
+    stock = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
+    stock_fp = hashlib.sha256(f"{MODEL}@{REVISION}".encode()).hexdigest()
+    payload = {"model": MODEL, "revision": REVISION, "seeds": list(args.seeds), "arms": {}}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+
+    if not args.skip_base:
+        base = AutoModelForCausalLM.from_pretrained(
+            MODEL, revision=REVISION, dtype="auto", device_map={"": 0}, attn_implementation="eager"
+        ).eval()
+        payload["arms"]["base_stock_dict"] = run_arm(
+            "base", base, stock, stock, set(), stock_fp, args.seeds, with_dictionary=True
+        )
+        args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print("HIGH_GRUG_PROSE_BASE_SUMMARY", payload["arms"]["base_stock_dict"]["summary"], flush=True)
+        if not args.adapter:
+            return
+        del base
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    checkpoint = args.adapter
+    provenance = json.loads((checkpoint / "training_provenance.json").read_text(encoding="utf-8"))
+    if provenance["gpt_oss_attention_sinks"] != "live":
+        raise ValueError("This run requires live GPT-OSS sinks")
+    tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
+    expected_ids = verify_ids(tokenizer, json.loads(args.glyphs.read_text(encoding="utf-8")))
+    glyph_ids = set(expected_ids)
+    rows, _ = checkpoint_shape(checkpoint, expected_ids, safe_open)
+    fingerprint = hashlib.sha256((checkpoint / "tokenizer.json").read_bytes()).hexdigest()
+    base = AutoModelForCausalLM.from_pretrained(
+        MODEL, revision=REVISION, dtype="auto", device_map={"": 0}, attn_implementation="eager"
+    )
+    base.resize_token_embeddings(rows, mean_resizing=False)
+    if (
+        base.get_input_embeddings().weight.shape[0],
+        base.get_output_embeddings().weight.shape[0],
+        base.config.vocab_size,
+    ) != (rows, rows, rows):
+        raise ValueError("The stock base did not resize to the two saved matrices")
+    model = PeftModel.from_pretrained(base, checkpoint).eval()
+    verify_reloaded_weights(model, checkpoint, expected_ids)
+    print("HIGH_GRUG_PROSE_RELOAD_OK", rows, len(expected_ids), flush=True)
+    payload["matrix_rows"] = rows
+    payload["tokenizer_sha256"] = fingerprint
+    payload["arms"]["adapter_hgs_v3"] = run_arm(
+        "adapter", model, tokenizer, stock, glyph_ids, fingerprint, args.seeds, with_dictionary=False
+    )
+    args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("HIGH_GRUG_PROSE_ADAPTER_SUMMARY", payload["arms"]["adapter_hgs_v3"]["summary"], flush=True)
+
+
+if __name__ == "__main__":
+    main()

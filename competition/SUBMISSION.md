@@ -13,26 +13,41 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-When agents invent their own shorthand, people may no longer be able to tell what the agents agreed to. High Grug tests a different approach: give agents a compact, documented language that humans can help design and audit. We plan to post-train GPT-OSS with Halo on High Grug handoffs and compare it with the base given the same protocol, ordinary-language handoffs, and handoffs where agents can develop conventions of their own. On held-out tasks we will measure successful coordination, tokens per successful task, and how accurately human readers can reconstruct what was agreed.
+Stock `openai/gpt-oss-20b` splits Unicode Egyptian hieroglyphs into 3–4 byte tokens each and cannot reliably encode or decode a compact glyph wire protocol even when given the full dictionary in its prompt. We expand the tokenizer by 5,125 single-token IDs (all Unicode 16 Egyptian hieroglyphs, layout controls, Private-Use grammar operators, and modern concept signs; 205,144 rows total) and train one Halo 1.3.0 SFT adapter (2× H200, 700 steps, EP2, live attention sinks, LoRA `r=32`, and full trainable `embed_tokens` and `lm_head`) across a 5,949-row compositional corpus with 49 active signs baked directly into the model weights. During blind handoff evaluation, the writer's raw integer token-ID array is spliced untouched into the reader's and replier's Harmony prompts without text re-encoding.
 
 ## Result
 
-Pending training and held-out evaluation.
+In a single paired 1× H200 evaluation (1,113s) across 12 disjoint held-out poems, ledgers, letters, and modern equipment rules × 3 seeds (36 trials per arm), the trained v0.3 adapter achieved **100% (36/36)** end-to-end exact blind raw-token handoffs versus **0% (0/36)** for stock `openai/gpt-oss-20b` prompted with the full 49-sign dictionary:
+
+- Exact raw token-ID transport: 100% vs. 69.44% baseline
+- Exact canonical writer packet: 100% vs. 2.78% baseline
+- Exact blind reader gold recovery: 100% vs. 0% baseline
+- Exact glyph reply: 100% vs. 0% baseline
+- Writer wire tokens across 36 trials: 636 vs. 1,183 baseline (concise English = 672, full English = 873)
+- Total pipeline tokens across 36 trials: 21,528 vs. 86,331 baseline
+- Ordinary English regression probes: 100% vs. 100% baseline
 
 ## How to reproduce
 
-Pending a verified rerun command.
+See [competition/high-grug/prose/PROSE.md](high-grug/prose/PROSE.md). From the repository root in the public Halo 1.3.0 Hopper image:
+
+```sh
+python competition/high-grug/prose/halo_prose.py /tmp/hgs-prose-output --steps 700
+python competition/high-grug/prose/evaluate_prose.py \
+  --adapter /tmp/hgs-prose-output/checkpoints/checkpoint-700 \
+  --out /tmp/hgs-prose-paired-eval.json --seeds 42 43 44
+```
+
+Measured paired outputs are recorded in `competition/high-grug/prose/artifacts/paired-eval-36-trials.json`.
 
 ## What it builds on
 
-[OpenAI GPT-OSS 20B](https://huggingface.co/openai/gpt-oss-20b) and the author's prior High Grug work.
+[OpenAI GPT-OSS 20B](https://huggingface.co/openai/gpt-oss-20b).
 
 ## Limits
 
-This pilot tests task success and human auditability in specific coordination tasks. Its results would not establish alignment outside those tasks.
+All 5,125 signs occupy 1-to-1 token IDs in the tokenizer and matrix rows, while 49 signs are actively trained in this v0.3 grammar. Remaining reserved signs, full quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. Public Hugging Face checkpoint/dataset publication, public writeup, X post, and public fork submission (`final_review: true`) remain gated until final release.
 
 ## Acknowledgment
-
-<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
 - Rules read and accepted by: @Toasterson, 2026-12-02
