@@ -21,11 +21,11 @@ base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python competition/high-grug/prose/evaluate_prose.py --out /tmp/hgs-prose-paired-eval.json --seeds 42 43 44"
+  command: "python competition/high-grug/prose/halo_prose.py /tmp/hgs-prose-output --steps 700"
   config: ""
   gpus: 2
   hardware: "H200"
-  minutes: 19
+  minutes: 11
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -67,7 +67,7 @@ finetune:
   dataset: ""
   dataset_code: "competition/high-grug/prose/corpus.py"
   generated_with: []
-  eval_command: "python competition/high-grug/prose/evaluate_prose.py --adapter /tmp/hgs-prose-output/checkpoints/checkpoint-700 --out /tmp/hgs-prose-paired-eval.json --seeds 42 43 44"
+  eval_command: "python competition/high-grug/prose/evaluate_prose.py --model /tmp/hgs-prose-output/checkpoints/checkpoint-700 --seed 42 --out /tmp/hgs-prose-eval-seed42.json"
   eval_data: "competition/high-grug/prose/corpus.py"
   post: ""
 
@@ -92,6 +92,6 @@ artifacts:
 agents:
   - {name: "Halo Post-Training", model: "GPT-6.2 Sol"}
   - {name: "Halo Post-Training", model: "Gemini 4 Neon"}
-notes: "Private checkpoint halo-hgs-prose-v3-train700-993f99bdf741 and paired eval artifact halo-hgs-prose-v3-paired-f1bfed909b5f.json are stored in the participant's private Hugging Face bucket pending explicit approval for public Hub release, writeup, X post, and public fork push."
-limitations: "All 5,125 Unicode 16 Egyptian signs, layout controls, and PUA grammar marks occupy 1-to-1 token IDs (205,144 rows), while 49 signs are actively trained in this v0.3 grammar. Remaining reserved Unicode signs, full paper quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. Strict numeric/unit ledgers pay ordinary BPE cost for unseen literals and can exceed concise English while beating full English prose."
+notes: "Judge eval CLI: pass --model openai/gpt-oss-20b (base arm with dictionary) or --model <local-path-or-hf-hub-id> (trained adapter/merged arm without dictionary) and --seed <int> (or --seeds 42 43 44). Use --adapter <path-or-hf-id> --seeds 42 43 44 to run the paired base+adapter job. Eval runs with Transformers + PEFT inside the Halo 1.3.0 image (no extra installs, ~2 min/seed on 1x H200, well under the 2-hour per-seed limit) rather than a separate vLLM server because High Grug resizes untied embed_tokens and lm_head to 205,144 rows in PEFT modules_to_save, enforces live GPT-OSS attention sinks (eager attention), checks active GPU weight rows against adapter_model.safetensors, and splices raw integer token-ID arrays directly into input_ids without text re-encoding. Private checkpoint halo-hgs-prose-v3-train700-993f99bdf741 and paired eval artifact halo-hgs-prose-v3-paired-f1bfed909b5f.json remain in the participant's private Hugging Face bucket pending explicit approval for public Hub release, writeup, X post, and public fork push before the Dec 13 23:59 PT (Dec 14 08:59 CET) cutoff."
+limitations: "All 5,125 Unicode 16 Egyptian signs, layout controls, and PUA grammar marks occupy 1-to-1 token IDs (205,144 rows), while 49 signs are actively trained in this v0.3 grammar. Remaining reserved Unicode signs, full paper quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. Strict numeric/unit ledgers pay ordinary BPE cost for unseen literals and can exceed concise English while beating full English prose. General-capability regression checks so far cover 3 English math/knowledge probes (3/3 passed, 0 leaked glyphs) rather than a broad instruction-following or tool-use benchmark suite."
 extra: {model: "openai/gpt-oss-20b"}

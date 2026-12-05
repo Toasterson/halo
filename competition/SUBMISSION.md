@@ -29,16 +29,25 @@ In a single paired 1× H200 evaluation (1,113s) across 12 disjoint held-out poem
 
 ## How to reproduce
 
-See [competition/high-grug/prose/PROSE.md](high-grug/prose/PROSE.md). From the repository root in the public Halo 1.3.0 Hopper image:
+See [competition/high-grug/prose/PROSE.md](high-grug/prose/PROSE.md). From the repository root in the public Halo 1.3.0 Hopper image (zero extra package installs):
 
 ```sh
+# Fine-tuning (run.command / finetune.command, 2x H200, ~11 min)
 python competition/high-grug/prose/halo_prose.py /tmp/hgs-prose-output --steps 700
+
+# Judge single-model, single-seed eval (finetune.eval_command, 1x H200, ~2 min/seed):
+# Swap --model between openai/gpt-oss-20b and the trained checkpoint (local path or HF Hub ID) and vary --seed.
+python competition/high-grug/prose/evaluate_prose.py \
+  --model /tmp/hgs-prose-output/checkpoints/checkpoint-700 \
+  --seed 42 --out /tmp/hgs-prose-eval-seed42.json
+
+# Paired 3-seed reproduction (both arms in one job)
 python competition/high-grug/prose/evaluate_prose.py \
   --adapter /tmp/hgs-prose-output/checkpoints/checkpoint-700 \
-  --out /tmp/hgs-prose-paired-eval.json --seeds 42 43 44
+  --seeds 42 43 44 --out /tmp/hgs-prose-paired-eval.json
 ```
 
-Measured paired outputs are recorded in `competition/high-grug/prose/artifacts/paired-eval-36-trials.json`.
+Evaluation runs via Transformers + PEFT in the Halo 1.3.0 image rather than a separate vLLM server because High Grug resizes untied `embed_tokens` and `lm_head` to 205,144 rows inside PEFT `modules_to_save`, requires live GPT-OSS attention sinks (`eager`), verifies active GPU weight rows against `adapter_model.safetensors`, and splices untouched raw integer token-ID arrays into `input_ids`. Measured paired outputs are recorded in `competition/high-grug/prose/artifacts/paired-eval-36-trials.json`.
 
 ## What it builds on
 
@@ -46,7 +55,7 @@ Measured paired outputs are recorded in `competition/high-grug/prose/artifacts/p
 
 ## Limits
 
-All 5,125 signs occupy 1-to-1 token IDs in the tokenizer and matrix rows, while 49 signs are actively trained in this v0.3 grammar. Remaining reserved signs, full quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. Public Hugging Face checkpoint/dataset publication, public writeup, X post, and public fork submission (`final_review: true`) remain gated until final release.
+All 5,125 signs occupy 1-to-1 token IDs in the tokenizer and matrix rows, while 49 signs are actively trained in this v0.3 grammar. Remaining reserved signs, full quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. General-capability checks so far cover 3 English math/knowledge probes (3/3 passed, 0 leaked glyphs) rather than a full instruction-following/tool-use suite. Public Hugging Face checkpoint/dataset publication, public writeup, X post, and public fork submission (`final_review: true`) remain gated until final release.
 
 ## Acknowledgment
 

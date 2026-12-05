@@ -16,10 +16,21 @@ High Grug v0.4 applies four tokenization and vocabulary-adaptation techniques in
 
 ## Reproduce
 
+Run from the repository root inside `public.ecr.aws/whitecircle/halo:hopper-1.3.0` (zero extra installs):
+
 ```sh
 python competition/high-grug/prose_v4/test_prose_v4.py
 python competition/high-grug/prose_v4/halo_prose_v4.py /tmp/hgs-v4-out --steps 760
+
+# Judge single-model, single-seed CLI (--model accepts openai/gpt-oss-20b, local checkpoint, or HF Hub repo ID)
+python competition/high-grug/prose_v4/evaluate_prose_v4.py \
+  --model /tmp/hgs-v4-out/checkpoints/checkpoint-760 \
+  --seed 42 --out /tmp/hgs-v4-eval-seed42.json
+
+# Full 48-trial 3-seed evaluation (add --with-base to include stock openai/gpt-oss-20b with full 67-sign dictionary)
 python competition/high-grug/prose_v4/evaluate_prose_v4.py \
   --adapter /tmp/hgs-v4-out/checkpoints/checkpoint-760 \
   --out /tmp/hgs-v4-eval48.json --seeds 42 43 44
 ```
+
+Evaluation runs via Transformers + PEFT in the Halo 1.3.0 image (~2 min/seed on 1× H200) rather than a separate vLLM server so the 205,144-row untied `embed_tokens`/`lm_head` `modules_to_save`, live GPT-OSS attention sinks, row-level active GPU weight checks, and raw integer `input_ids` splicing are verified directly.

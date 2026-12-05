@@ -11,6 +11,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import corpus  # noqa: E402
+import evaluate_prose  # noqa: E402
 import prototype  # noqa: E402
 
 
@@ -80,9 +81,46 @@ def test_corpus_disjointness_and_coverage():
         assert reply_genres_single == {"poem", "ledger"}
 
 
+def test_eval_cli_and_target_resolution():
+    glyphs = json.loads((HERE / "glyphs.json").read_text(encoding="utf-8"))
+    parser = evaluate_prose.build_parser()
+
+    args = parser.parse_args(["--model", "openai/gpt-oss-20b", "--seed", "43", "--out", "/tmp/out.json"])
+    assert evaluate_prose.resolve_seeds(args, parser) == [43]
+    assert evaluate_prose.resolve_target(args.model, glyphs)["kind"] == "base"
+    assert evaluate_prose.parse_model_spec("https://huggingface.co/openai/gpt-oss-20b")["source"] == "hub_base"
+    assert evaluate_prose.parse_model_spec("Toasterson/high-grug-v03")["source"] == "hub"
+
+    args_multi = parser.parse_args(["--adapter", "/tmp/ckpt", "--seeds", "42", "44", "--out", "/tmp/out.json"])
+    assert evaluate_prose.resolve_seeds(args_multi, parser) == [42, 44]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        adapter_dir = root / "adapter"
+        adapter_dir.mkdir()
+        (adapter_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
+        assert evaluate_prose.resolve_target(str(adapter_dir), glyphs)["kind"] == "adapter"
+
+        merged_dir = root / "merged"
+        merged_dir.mkdir()
+        (merged_dir / "config.json").write_text("{}", encoding="utf-8")
+        (merged_dir / "tokenizer.json").write_text(
+            json.dumps({"added_tokens": [{"content": glyphs[0]}, {"content": glyphs[-1]}]}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        assert evaluate_prose.resolve_target(str(merged_dir), glyphs)["kind"] == "merged"
+
+        base_dir = root / "base"
+        base_dir.mkdir()
+        (base_dir / "config.json").write_text("{}", encoding="utf-8")
+        (base_dir / "tokenizer.json").write_text(json.dumps({"added_tokens": []}), encoding="utf-8")
+        assert evaluate_prose.resolve_target(str(base_dir), glyphs)["kind"] == "base"
+
+
 if __name__ == "__main__":
     test_inventory_matches_pinned_glyphs()
     test_active_lexicon_collision_free()
     test_codec_round_trip_and_rejections()
     test_corpus_disjointness_and_coverage()
+    test_eval_cli_and_target_resolution()
     print("HIGH_GRUG_PROSE_CPU_TESTS_OK")

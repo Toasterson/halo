@@ -11,6 +11,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import corpus_v4  # noqa: E402
+import evaluate_prose_v4  # noqa: E402
 import prototype_v4  # noqa: E402
 
 
@@ -71,8 +72,26 @@ def test_corpus_disjointness_and_zero_shot_semantic_ids():
         assert seen_classifiers == set(prototype_v4.CLASSIFIERS)
 
 
+def test_eval_cli_and_target_resolution():
+    glyphs = json.loads(_glyphs_path().read_text(encoding="utf-8"))
+    parser = evaluate_prose_v4.build_parser()
+
+    args = parser.parse_args(["--model", "openai/gpt-oss-20b", "--seed", "43", "--out", "/tmp/out.json"])
+    assert evaluate_prose_v4.resolve_seeds(args, parser) == [43]
+    assert evaluate_prose_v4.resolve_target(args.model, glyphs)["kind"] == "base"
+    assert evaluate_prose_v4.parse_model_spec("Toasterson/high-grug-v04")["source"] == "hub"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        adapter_dir = root / "adapter"
+        adapter_dir.mkdir()
+        (adapter_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
+        assert evaluate_prose_v4.resolve_target(str(adapter_dir), glyphs)["kind"] == "adapter"
+
+
 if __name__ == "__main__":
     test_67_active_signs_collision_free()
     test_macro_lossless_round_trip()
     test_corpus_disjointness_and_zero_shot_semantic_ids()
+    test_eval_cli_and_target_resolution()
     print("HIGH_GRUG_PROSE_V4_CPU_TESTS_OK")

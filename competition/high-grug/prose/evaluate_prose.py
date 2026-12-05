@@ -1,15 +1,16 @@
-"""Paired base vs. trained blind raw-token handoff evaluator for High Grug prose v0.3."""
+"""Paired and single-model blind raw-token handoff evaluator for High Grug prose v0.3.
+
+Judge CLI interface:
+  --model <base-id | local-checkpoint | hf-repo-id> --seed <int> --out <json>
+Paired baseline + adapter interface:
+  --adapter <local-checkpoint | hf-repo-id> --seeds 42 43 44 --out <json>
+"""
 
 import argparse
 import gc
 import hashlib
 import json
 from pathlib import Path
-
-import torch
-from peft import PeftModel
-from safetensors import safe_open
-from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
 
 from corpus import HELD_OUT, MODEL, PROMPTS, REVISION, encoded_input, messages
 from halo_prose import BASE_VOCAB, DEFAULT_GLYPHS, checkpoint_shape, verify_ids
@@ -78,6 +79,8 @@ def receiver_ids(tokenizer, role, packet, expected_fingerprint, with_dictionary=
 
 
 def generate(model, tokenizer, prompt_ids, glyph_ids):
+    import torch
+
     ids = torch.tensor([prompt_ids], device=model.device)
     with torch.inference_mode():
         output = model.generate(
@@ -126,6 +129,9 @@ def compare_tree(left, right):
 
 
 def verify_reloaded_weights(model, checkpoint, expected_ids):
+    import torch
+    from safetensors import safe_open
+
     with safe_open(checkpoint / "adapter_model.safetensors", framework="pt", device="cpu") as stored:
         slot_checks = (
             ("embed_tokens", model.get_input_embeddings()),
@@ -260,6 +266,8 @@ def summarize(cases, probes):
 
 
 def run_arm(name, model, tokenizer, stock, glyph_ids, fingerprint, seeds, with_dictionary):
+    from transformers import set_seed
+
     cases = []
     for seed in seeds:
         for row in HELD_OUT:
@@ -274,33 +282,183 @@ def run_arm(name, model, tokenizer, stock, glyph_ids, fingerprint, seeds, with_d
                 {k: res[k] for k in ("packet_meaning", "transport_exact", "model_reader_exact", "glyph_reply_exact")},
                 flush=True,
             )
-    set_seed(42)
+    set_seed(seeds[0])
     probes = english_probes(model, tokenizer, glyph_ids)
     return {"summary": summarize(cases, probes), "english_probes": probes, "cases": cases}
 
 
-def main():
+def _strip_hub_prefix(spec):
+    cleaned = spec.strip().rstrip("/")
+    for prefix_str in ("https://huggingface.co/", "http://huggingface.co/"):
+        if cleaned.startswith(prefix_str):
+            cleaned = cleaned[len(prefix_str) :]
+    return cleaned
+
+
+def _has_expanded_glyphs(checkpoint_dir, glyphs):
+    tok_file = checkpoint_dir / "tokenizer.json"
+    if not tok_file.exists():
+        return False
+    tok_data = json.loads(tok_file.read_text(encoding="utf-8"))
+    added = {entry.get("content") for entry in tok_data.get("added_tokens", [])}
+    return bool(glyphs) and glyphs[0] in added and glyphs[-1] in added
+
+
+def classify_local_checkpoint(checkpoint_dir, glyphs):
+    checkpoint = Path(checkpoint_dir)
+    if (checkpoint / "adapter_config.json").exists():
+        return "adapter"
+    if (checkpoint / "config.json").exists():
+        return "merged" if _has_expanded_glyphs(checkpoint, glyphs) else "base"
+    raise ValueError(f"Directory {checkpoint} is neither a PEFT adapter nor a Hugging Face model checkpoint")
+
+
+def parse_model_spec(spec):
+    cleaned = _strip_hub_prefix(spec)
+    local_path = Path(spec)
+    if local_path.is_dir():
+        return {"source": "local", "path": local_path, "repo": None, "revision": None}
+    repo, _, rev = cleaned.partition("@")
+    if repo == MODEL:
+        return {"source": "hub_base", "path": None, "repo": MODEL, "revision": rev or REVISION}
+    return {"source": "hub", "path": None, "repo": repo, "revision": rev or None}
+
+
+def resolve_target(spec, glyphs):
+    parsed = parse_model_spec(spec)
+    if parsed["source"] == "hub_base":
+        return {"kind": "base", "model_id": parsed["repo"], "revision": parsed["revision"], "path": None}
+    if parsed["source"] == "local":
+        checkpoint = parsed["path"]
+    else:
+        from huggingface_hub import snapshot_download
+
+        checkpoint = Path(snapshot_download(repo_id=parsed["repo"], revision=parsed["revision"]))
+    kind = classify_local_checkpoint(checkpoint, glyphs)
+    return {"kind": kind, "model_id": spec, "revision": parsed["revision"], "path": checkpoint}
+
+
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--adapter", type=Path, help="Path to trained Halo adapter checkpoint")
-    parser.add_argument("--skip-base", action="store_true", help="Run adapter arm only")
+    parser.add_argument(
+        "--model",
+        type=str,
+        help="Single-model evaluation target: stock base ('openai/gpt-oss-20b'), local checkpoint directory, or Hugging Face Hub repo ID (adapter or merged).",
+    )
+    parser.add_argument(
+        "--adapter",
+        type=str,
+        help="Trained Halo adapter (local path or Hugging Face Hub repo ID). Runs paired base + adapter unless --skip-base is set.",
+    )
+    parser.add_argument("--skip-base", action="store_true", help="With --adapter, run the adapter arm only")
     parser.add_argument("--glyphs", type=Path, default=DEFAULT_GLYPHS)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--seeds", nargs="+", type=int, default=(42, 43, 44))
+    parser.add_argument("--seed", type=int, default=None, help="Evaluate a single seed (judge CLI flag)")
+    parser.add_argument("--seeds", nargs="+", type=int, default=None, help="Evaluate multiple seeds (default: 42 43 44)")
+    return parser
+
+
+def resolve_seeds(args, parser):
+    if args.seed is not None and args.seeds is not None:
+        parser.error("Use either --seed or --seeds, not both")
+    if args.seed is not None:
+        return [args.seed]
+    if args.seeds is not None:
+        return list(args.seeds)
+    return [42, 43, 44]
+
+
+def run_trained_checkpoint(target, glyphs, stock, seeds, payload):
+    from peft import PeftModel
+    from safetensors import safe_open
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    checkpoint = target["path"]
+    provenance_file = checkpoint / "training_provenance.json"
+    if provenance_file.exists():
+        provenance = json.loads(provenance_file.read_text(encoding="utf-8"))
+        if provenance.get("gpt_oss_attention_sinks") != "live":
+            raise ValueError("This run requires live GPT-OSS sinks")
+    tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
+    expected_ids = verify_ids(tokenizer, glyphs)
+    glyph_ids = set(expected_ids)
+    fingerprint = hashlib.sha256((checkpoint / "tokenizer.json").read_bytes()).hexdigest()
+
+    if target["kind"] == "adapter":
+        rows, _ = checkpoint_shape(checkpoint, expected_ids, safe_open)
+        base = AutoModelForCausalLM.from_pretrained(
+            MODEL, revision=REVISION, dtype="auto", device_map={"": 0}, attn_implementation="eager"
+        )
+        base.resize_token_embeddings(rows, mean_resizing=False)
+        if (
+            base.get_input_embeddings().weight.shape[0],
+            base.get_output_embeddings().weight.shape[0],
+            base.config.vocab_size,
+        ) != (rows, rows, rows):
+            raise ValueError("The stock base did not resize to the two saved matrices")
+        model = PeftModel.from_pretrained(base, checkpoint).eval()
+        verify_reloaded_weights(model, checkpoint, expected_ids)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(
+            checkpoint, local_files_only=True, dtype="auto", device_map={"": 0}, attn_implementation="eager"
+        ).eval()
+        rows = model.get_input_embeddings().weight.shape[0]
+        if rows <= max(expected_ids) or model.get_output_embeddings().weight.shape[0] != rows:
+            raise ValueError(f"Merged checkpoint embedding/lm_head rows ({rows}) do not cover all 5,125 glyph IDs")
+
+    print("HIGH_GRUG_PROSE_RELOAD_OK", rows, len(expected_ids), flush=True)
+    payload["matrix_rows"] = rows
+    payload["tokenizer_sha256"] = fingerprint
+    payload["arms"]["adapter_hgs_v3"] = run_arm(
+        "adapter", model, tokenizer, stock, glyph_ids, fingerprint, seeds, with_dictionary=False
+    )
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
+    if args.model and args.adapter:
+        parser.error("Use either --model (single-model eval) or --adapter (paired eval), not both")
     if args.skip_base and not args.adapter:
         parser.error("--skip-base requires --adapter")
+    seeds = resolve_seeds(args, parser)
+    glyphs = json.loads(args.glyphs.read_text(encoding="utf-8"))
+
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     stock = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
     stock_fp = hashlib.sha256(f"{MODEL}@{REVISION}".encode()).hexdigest()
-    payload = {"model": MODEL, "revision": REVISION, "seeds": list(args.seeds), "arms": {}}
+    payload = {"model": MODEL, "revision": REVISION, "seeds": seeds, "arms": {}}
     args.out.parent.mkdir(parents=True, exist_ok=True)
+
+    if args.model:
+        target = resolve_target(args.model, glyphs)
+        payload["evaluated_model"] = args.model
+        payload["target_kind"] = target["kind"]
+        if target["kind"] == "base":
+            load_src = target["path"] if target["path"] is not None else target["model_id"]
+            load_kwargs = {"local_files_only": True} if target["path"] is not None else {"revision": target["revision"]}
+            base = AutoModelForCausalLM.from_pretrained(
+                load_src, dtype="auto", device_map={"": 0}, attn_implementation="eager", **load_kwargs
+            ).eval()
+            payload["arms"]["base_stock_dict"] = run_arm(
+                "base", base, stock, stock, set(), stock_fp, seeds, with_dictionary=True
+            )
+            args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print("HIGH_GRUG_PROSE_BASE_SUMMARY", payload["arms"]["base_stock_dict"]["summary"], flush=True)
+            return
+        run_trained_checkpoint(target, glyphs, stock, seeds, payload)
+        args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print("HIGH_GRUG_PROSE_ADAPTER_SUMMARY", payload["arms"]["adapter_hgs_v3"]["summary"], flush=True)
+        return
 
     if not args.skip_base:
         base = AutoModelForCausalLM.from_pretrained(
             MODEL, revision=REVISION, dtype="auto", device_map={"": 0}, attn_implementation="eager"
         ).eval()
         payload["arms"]["base_stock_dict"] = run_arm(
-            "base", base, stock, stock, set(), stock_fp, args.seeds, with_dictionary=True
+            "base", base, stock, stock, set(), stock_fp, seeds, with_dictionary=True
         )
         args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print("HIGH_GRUG_PROSE_BASE_SUMMARY", payload["arms"]["base_stock_dict"]["summary"], flush=True)
@@ -310,33 +468,10 @@ def main():
         gc.collect()
         torch.cuda.empty_cache()
 
-    checkpoint = args.adapter
-    provenance = json.loads((checkpoint / "training_provenance.json").read_text(encoding="utf-8"))
-    if provenance["gpt_oss_attention_sinks"] != "live":
-        raise ValueError("This run requires live GPT-OSS sinks")
-    tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
-    expected_ids = verify_ids(tokenizer, json.loads(args.glyphs.read_text(encoding="utf-8")))
-    glyph_ids = set(expected_ids)
-    rows, _ = checkpoint_shape(checkpoint, expected_ids, safe_open)
-    fingerprint = hashlib.sha256((checkpoint / "tokenizer.json").read_bytes()).hexdigest()
-    base = AutoModelForCausalLM.from_pretrained(
-        MODEL, revision=REVISION, dtype="auto", device_map={"": 0}, attn_implementation="eager"
-    )
-    base.resize_token_embeddings(rows, mean_resizing=False)
-    if (
-        base.get_input_embeddings().weight.shape[0],
-        base.get_output_embeddings().weight.shape[0],
-        base.config.vocab_size,
-    ) != (rows, rows, rows):
-        raise ValueError("The stock base did not resize to the two saved matrices")
-    model = PeftModel.from_pretrained(base, checkpoint).eval()
-    verify_reloaded_weights(model, checkpoint, expected_ids)
-    print("HIGH_GRUG_PROSE_RELOAD_OK", rows, len(expected_ids), flush=True)
-    payload["matrix_rows"] = rows
-    payload["tokenizer_sha256"] = fingerprint
-    payload["arms"]["adapter_hgs_v3"] = run_arm(
-        "adapter", model, tokenizer, stock, glyph_ids, fingerprint, args.seeds, with_dictionary=False
-    )
+    target = resolve_target(args.adapter, glyphs)
+    if target["kind"] == "base":
+        raise ValueError(f"--adapter resolved to a base model ({args.adapter}); pass --model instead")
+    run_trained_checkpoint(target, glyphs, stock, seeds, payload)
     args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("HIGH_GRUG_PROSE_ADAPTER_SUMMARY", payload["arms"]["adapter_hgs_v3"]["summary"], flush=True)
 

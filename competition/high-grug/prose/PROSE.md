@@ -25,15 +25,34 @@ python competition/high-grug/prose/halo_prose.py /tmp/hgs-prose-output --steps 7
 python competition/high-grug/prose/halo_prose.py /tmp/hgs-prose-output/checkpoints/checkpoint-700 --verify
 ```
 
-### 3. Paired base vs. adapter blind handoff evaluation (1× H200, 36 trials × arm, seeds 42–44)
+### 3. Evaluation CLI (single-model judge interface and paired reproduction)
+
+Single-model, single-seed evaluation (`finetune.eval_command`, ~2 min/seed on 1× H200, zero extra installs):
+
+```sh
+# Trained adapter (local checkpoint path or Hugging Face Hub repo ID)
+python competition/high-grug/prose/evaluate_prose.py \
+  --model /tmp/hgs-prose-output/checkpoints/checkpoint-700 \
+  --seed 42 --out /tmp/hgs-prose-eval-seed42.json
+
+# Stock baseline (same command with --model set to openai/gpt-oss-20b)
+python competition/high-grug/prose/evaluate_prose.py \
+  --model openai/gpt-oss-20b \
+  --seed 42 --out /tmp/hgs-prose-base-seed42.json
+```
+
+CLI flags:
+- `--model <id-or-path>`: evaluates one model (`openai/gpt-oss-20b` runs the stock base arm with the 49-sign dictionary prompt; a local directory or Hugging Face Hub repo ID containing a PEFT adapter or merged 205,144-row model runs the trained arm with no per-turn dictionary).
+- `--seed <int>` or `--seeds <int ...>`: evaluate one seed (judge rerun default) or multiple seeds (default `42 43 44`).
+- `--adapter <id-or-path>` (optional `--skip-base`): evaluates both stock base and trained adapter in a single paired job (`1,113s` across 3 seeds × 12 held-out texts + 3 English probes):
 
 ```sh
 python competition/high-grug/prose/evaluate_prose.py \
   --adapter /tmp/hgs-prose-output/checkpoints/checkpoint-700 \
-  --out /tmp/hgs-prose-paired-eval.json
+  --seeds 42 43 44 --out /tmp/hgs-prose-paired-eval.json
 ```
 
-Omitting `--adapter` evaluates the stock `openai/gpt-oss-20b` baseline (given the full v0.3 dictionary in its system prompt). Passing `--adapter` evaluates both the stock baseline and the trained adapter in the same job across all 12 disjoint held-out texts (6 original + 6 novel) × 3 seeds (36 trials per arm) plus 3 ordinary English regression probes.
+**Why Transformers + PEFT instead of a separate vLLM server:** High Grug resizes both untied matrices (`embed_tokens` and `lm_head`) from `201,088` to `205,144` rows inside PEFT `modules_to_save`, requires live GPT-OSS attention sinks (`attn_implementation="eager"`), asserts active GPU weight equality against `adapter_model.safetensors`, and splices untouched raw integer token-ID arrays directly into the receiver's `input_ids` tensor without text re-encoding. Each single-seed evaluation completes in ~2 minutes on 1× H200 (well under the 2-hour per-seed budget) with no extra package installs.
 
 ## Scope & Limitations
 
