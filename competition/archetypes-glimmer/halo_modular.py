@@ -237,6 +237,7 @@ def run_smpo_warmstart(
     apply_text_path_padding_side(tokenizer, is_vlm)
 
     model = PeftModel.from_pretrained(base_model, str(stage1_adapter), is_trainable=True)
+    model.to(base_model.device)
     if smpo_config.gradient_checkpointing:
         model.enable_input_require_grads()
     apply_vision_options(args, model, model_config, processing_class, is_vlm=is_vlm)

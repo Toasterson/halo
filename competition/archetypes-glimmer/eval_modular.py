@@ -33,7 +33,13 @@ from modular_voices import (
     build_modular_prompt,
     get_train_answer,
 )
-from sae_probe import DEFAULT_LAYER, answer_sae_activations, load_topk_sae, score_answer_against_directions
+from sae_probe import (
+    DEFAULT_LAYER,
+    answer_sae_activations,
+    load_topk_sae,
+    rank_sae_features,
+    score_answer_against_directions,
+)
 
 MODULAR_META_LEAK_PATTERNS = (
     r"\bas (?:the |an? )?(?:sage|guardian|healer|explorer|heyoka)\b",
@@ -76,7 +82,7 @@ def extract_5arch_directions(out_path: Path, confidence_out: Path | None = None,
             prompt = build_modular_prompt(sc, state, expanded=False)
             for voice in MODULAR_ALL_VOICES:
                 answer = get_train_answer(sc, state, voice)
-                sae_v, res_v = answer_sae_activations(model, tokenizer, sae, prompt, answer, layer=layer)
+                sae_v, res_v = answer_sae_activations(model, tokenizer, sae, prompt, answer)
                 by_voice_sae[voice].append(sae_v.cpu())
                 by_voice_res[voice].append(res_v.cpu())
                 row_keys[voice].append(f"{fam}:{state}:{voice}")
@@ -92,9 +98,7 @@ def extract_5arch_directions(out_path: Path, confidence_out: Path | None = None,
         a_sae = torch.stack(by_voice_sae[arch])
         a_res = torch.stack(by_voice_res[arch])
 
-        diff_sae = (a_sae[:split] - neutral_sae[:split]).mean(dim=0)
-        vals, idxs = torch.topk(diff_sae, k=32)
-        top_latents = [{"latent": int(i), "weight": round(float(v), 6)} for i, v in zip(idxs.tolist(), vals.tolist()) if v > 0]
+        top_latents = rank_sae_features(a_sae[:split], neutral_sae[:split], top_k=32)
 
         caa_vec = (a_res[:split] - neutral_res[:split]).mean(dim=0)
         caa_unit = caa_vec / (caa_vec.norm() + 1e-8)
