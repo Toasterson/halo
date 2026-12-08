@@ -18,13 +18,19 @@ from pathlib import Path
 from archetypes import MODEL, REVISION, prepare
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_TEMPLATE = next(
+REPO_ROOT = next(
     (
-        p / "jinja-templates" / "muse-glimmer" / "muse-glimmer-reasoning-effort.jinja"
+        p
         for p in HERE.parents
-        if (p / "jinja-templates" / "muse-glimmer" / "muse-glimmer-reasoning-effort.jinja").exists()
+        if (p / "scripts" / "training" / "sft.py").exists() and (p / "halo").is_dir()
     ),
     None,
+)
+DEFAULT_TEMPLATE = (
+    REPO_ROOT / "jinja-templates" / "muse-glimmer" / "muse-glimmer-reasoning-effort.jinja"
+    if REPO_ROOT is not None
+    and (REPO_ROOT / "jinja-templates" / "muse-glimmer" / "muse-glimmer-reasoning-effort.jinja").exists()
+    else None
 )
 
 BAND_PATTERNS = {
@@ -186,7 +192,21 @@ def main():
     recipe.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("GLIMMER_ARCHETYPES_PREPARED", json.dumps({**data_summary, "band": args.band, "recipe": str(recipe)}), flush=True)
     if not args.prepare_only:
-        subprocess.run(["halo", "launch", "sft", str(recipe), "-n", str(args.gpus)], check=True)
+        import os
+
+        env = os.environ.copy()
+        env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+        if REPO_ROOT is not None:
+            env["PYTHONPATH"] = f"{REPO_ROOT}:{env['PYTHONPATH']}" if env.get("PYTHONPATH") else str(REPO_ROOT)
+            sft_entry = str(REPO_ROOT / "scripts" / "training" / "sft.py")
+            cmd = (
+                [sys.executable, sft_entry, str(recipe)]
+                if args.gpus == 1
+                else ["torchrun", f"--nproc_per_node={args.gpus}", sft_entry, str(recipe)]
+            )
+        else:
+            cmd = ["halo", "launch", "sft", str(recipe), "-n", str(args.gpus)]
+        subprocess.run(cmd, env=env, check=True)
         verify_checkpoint(root / "checkpoints" / f"checkpoint-{args.steps}", band=args.band)
 
 
