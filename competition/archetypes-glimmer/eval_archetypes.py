@@ -173,10 +173,12 @@ def evaluate_arm(
     steer_vectors = {}
     if steer_strength > 0.0 and sae is not None and sae_directions is not None:
         for arch in ARCHETYPES:
-            top = sae_directions["archetypes"][arch]["top_latents"]
+            arch_spec = sae_directions["archetypes"][arch]
+            top = arch_spec["top_latents"]
             if top:
                 direction = sae.blend_direction(top)
-                steer_vectors[arch] = direction * (steer_strength / sae.cfg.input_scale)
+                scale = float(arch_spec.get("median_resid_norm") or (1.0 / sae.cfg.input_scale))
+                steer_vectors[arch] = direction * (steer_strength * scale)
 
     records = []
     for seed in seeds:

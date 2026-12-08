@@ -238,6 +238,7 @@ def extract_archetype_directions(
         sae_dir = sae.blend_direction(ranked)
         caa_raw = (torch.stack(fit_a_res) - torch.stack(fit_n_res)).mean(0)
         caa_unit = caa_raw / caa_raw.norm().clamp_min(1e-8)
+        median_resid_norm = float(torch.stack(fit_n_res).norm(dim=-1).median())
 
         # Held-out linear detector accuracy on the 1/3 validation split
         sae_hits = 0
@@ -255,6 +256,7 @@ def extract_archetype_directions(
             "val_pairs": len(val_pairs),
             "val_sae_detector_acc": round(sae_hits / max(1, len(val_pairs)), 3),
             "val_caa_detector_acc": round(caa_hits / max(1, len(val_pairs)), 3),
+            "median_resid_norm": round(median_resid_norm, 5),
             "top_latents": ranked,
         }
         if save_caa:
