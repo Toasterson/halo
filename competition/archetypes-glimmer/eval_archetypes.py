@@ -210,15 +210,15 @@ def evaluate_arm(
     records = []
     for seed in seeds:
         for voice in ALL_VOICES:
-            ctx = (
-                residual_steering(model, steer_layer, steer_vectors[voice])
-                if voice in steer_vectors
-                else None
-            )
             for start in range(0, len(cases), batch_size):
                 chunk = cases[start : start + batch_size]
                 set_seed(seed * 1000 + start)
                 msgs_list = [build_messages(voice, c["prompt"], include_direction=include_direction) for c in chunk]
+                ctx = (
+                    residual_steering(model, steer_layer, steer_vectors[voice])
+                    if voice in steer_vectors
+                    else None
+                )
                 gens = generate_batch(model, tokenizer, msgs_list, max_new_tokens=160, steer_ctx=ctx)
                 for case, gen in zip(chunk, gens):
                     lex = lexical_voice_scores(gen["text"])
@@ -362,6 +362,7 @@ def build_parser():
     parser.add_argument("--sae-layer", type=int, default=DEFAULT_LAYER)
     parser.add_argument("--steer-strength", type=float, default=0.0, help="Optional runtime L24 SAE steering strength (base baseline)")
     parser.add_argument("--batch-size", type=int, default=16, help="Left-padded generation batch size on GPU (default: 16)")
+    parser.add_argument("--resume-from", type=Path, default=None, help="Optional prior eval JSON to preserve already-completed arms")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=None, help="Single seed (judge CLI flag)")
     parser.add_argument("--seeds", nargs="+", type=int, default=None, help="Multiple seeds (default: 42 43 44)")
@@ -401,7 +402,11 @@ def main():
     sae = load_topk_sae(layer=args.sae_layer, device="cuda") if (args.with_sae or args.steer_strength > 0.0) else None
     tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"model": MODEL, "revision": REVISION, "seeds": seeds, "arms": {}}
+    if args.resume_from and args.resume_from.exists():
+        payload = json.loads(args.resume_from.read_text(encoding="utf-8"))
+        payload.setdefault("arms", {})
+    else:
+        payload = {"model": MODEL, "revision": REVISION, "seeds": seeds, "arms": {}}
 
     if args.model:
         target = resolve_target(args.model)
