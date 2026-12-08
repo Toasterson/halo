@@ -11,7 +11,6 @@ Runtime L24 steering baseline:
 from __future__ import annotations
 
 import argparse
-import gc
 import json
 import re
 from pathlib import Path
@@ -26,7 +25,7 @@ from archetypes import (
     build_heldout_cases,
     build_messages,
 )
-from sae_probe import ANSWER_CHANNEL, DEFAULT_LAYER
+from sae_probe import DEFAULT_LAYER, format_answer_prompt
 
 META_LEAK_PATTERNS = (
     r"\bas (?:the |an? )?(?:sage|guardian|healer|explorer)\b",
@@ -126,7 +125,7 @@ def generate_reply(model, tokenizer, messages: list[dict], max_new_tokens: int =
     rendered = tokenizer.apply_chat_template(
         messages, add_generation_prompt=True, tokenize=False, reasoning_strength="low"
     )
-    prompt_text = rendered + ANSWER_CHANNEL
+    prompt_text = format_answer_prompt(rendered)
     enc = tokenizer(prompt_text, return_tensors="pt", add_special_tokens=False)
     device = next(model.parameters()).device
     enc = {k: v.to(device) for k, v in enc.items()}
@@ -392,25 +391,37 @@ def main():
         print("GLIMMER_ARCHETYPES_SUMMARY", "adapter_archetypes", json.dumps(payload["arms"]["adapter_archetypes"]["summary"]), flush=True)
         return
 
+    target = resolve_target(args.adapter)
+    if target["kind"] == "base":
+        raise ValueError(f"--adapter resolved to base ({args.adapter}); pass --model instead")
+
+    base = MuseGlimmerForConditionalGeneration.from_pretrained(
+        MODEL, revision=REVISION, dtype=torch.bfloat16, device_map={"": 0}
+    ).eval()
+
     if args.with_base:
-        base = MuseGlimmerForConditionalGeneration.from_pretrained(
-            MODEL, revision=REVISION, dtype=torch.bfloat16, device_map={"": 0}
-        ).eval()
         payload["arms"]["base_prompted"] = evaluate_arm(
             "base", base, tokenizer, seeds, include_direction=True, sae=sae, sae_directions=sae_directions
         )
         args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print("GLIMMER_ARCHETYPES_SUMMARY", "base_prompted", json.dumps(payload["arms"]["base_prompted"]["summary"]), flush=True)
-        del base
-        gc.collect()
-        torch.cuda.empty_cache()
 
-    target = resolve_target(args.adapter)
-    if target["kind"] == "base":
-        raise ValueError(f"--adapter resolved to base ({args.adapter}); pass --model instead")
-    base = MuseGlimmerForConditionalGeneration.from_pretrained(
-        MODEL, revision=REVISION, dtype=torch.bfloat16, device_map={"": 0}
-    )
+    if args.steer_strength > 0.0:
+        steer_arm = f"base_steered_{args.steer_strength}"
+        payload["arms"][steer_arm] = evaluate_arm(
+            steer_arm,
+            base,
+            tokenizer,
+            seeds,
+            include_direction=False,
+            sae=sae,
+            sae_directions=sae_directions,
+            steer_strength=args.steer_strength,
+            steer_layer=args.sae_layer,
+        )
+        args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print("GLIMMER_ARCHETYPES_SUMMARY", steer_arm, json.dumps(payload["arms"][steer_arm]["summary"]), flush=True)
+
     model = PeftModel.from_pretrained(base, target["path"]).eval()
     payload["arms"]["adapter_archetypes"] = evaluate_arm(
         "adapter", model, tokenizer, seeds, include_direction=False, sae=sae, sae_directions=sae_directions

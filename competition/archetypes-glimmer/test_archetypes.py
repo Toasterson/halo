@@ -15,6 +15,7 @@ if str(HERE) not in sys.path:
 import archetypes  # noqa: E402
 import eval_archetypes  # noqa: E402
 import halo_archetypes  # noqa: E402
+import sae_probe  # noqa: E402
 
 
 def test_disjoint_train_and_heldout_families():
@@ -123,6 +124,14 @@ def test_eval_cli_and_graders():
     )
     assert not eval_archetypes.grade_general_probe(
         archetypes.GENERAL_HELDOUT_PROBES[0], "As the Sage archetype, the answer is 42."
+    )
+    assert (
+        sae_probe.format_answer_prompt("<|start|>user<|message|>Hi<|eot|><|start|>assistant")
+        == "<|start|>user<|message|>Hi<|eot|><|start|>assistant to=user<|message|>"
+    )
+    assert (
+        sae_probe.format_answer_prompt("<|start|>user<|message|>Hi<|eot|>")
+        == "<|start|>user<|message|>Hi<|eot|><|start|>assistant to=user<|message|>"
     )
 
 

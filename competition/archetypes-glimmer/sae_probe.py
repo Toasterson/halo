@@ -21,7 +21,14 @@ from archetypes import ARCHETYPES, MODEL, REVISION, build_contrastive_pairs
 SAE_REPO = "kroonen-ai/glimmer-scope-saes"
 SAE_REVISION = "a3fd6c963f5f86a1510874276fddd1e649440681"
 DEFAULT_LAYER = 24
-ANSWER_CHANNEL = "<|start|>assistant to=user\n"
+ANSWER_CHANNEL = " to=user<|message|>"
+
+
+def format_answer_prompt(rendered: str) -> str:
+    """Append Muse Glimmer's user-recipient channel opener without duplicating <|start|>assistant."""
+    if rendered.endswith("<|start|>assistant"):
+        return rendered + ANSWER_CHANNEL
+    return rendered + "<|start|>assistant" + ANSWER_CHANNEL
 
 
 @dataclass
@@ -132,7 +139,7 @@ def answer_prefix(tokenizer, user_prompt: str, system_prompt: str | None = None)
     rendered = tokenizer.apply_chat_template(
         messages, add_generation_prompt=True, tokenize=False, reasoning_strength="low"
     )
-    return rendered + ANSWER_CHANNEL
+    return format_answer_prompt(rendered)
 
 
 def answer_sae_activations(model, tokenizer, sae, prompt: str, answer: str):
