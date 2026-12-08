@@ -119,39 +119,60 @@ def grade_general_probe(probe: dict, answer: str) -> bool:
     return False
 
 
-def generate_reply(model, tokenizer, messages: list[dict], max_new_tokens: int = 160, steer_ctx=None) -> dict:
+def generate_batch(
+    model, tokenizer, messages_list: list[list[dict]], max_new_tokens: int = 160, steer_ctx=None
+) -> list[dict]:
     import torch
 
-    rendered = tokenizer.apply_chat_template(
-        messages, add_generation_prompt=True, tokenize=False, reasoning_strength="low"
-    )
-    prompt_text = format_answer_prompt(rendered)
-    enc = tokenizer(prompt_text, return_tensors="pt", add_special_tokens=False)
+    tokenizer.padding_side = "left"
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    if hasattr(model, "generation_config") and model.generation_config is not None:
+        model.generation_config.max_length = None
+
+    prompts = [
+        format_answer_prompt(
+            tokenizer.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False, reasoning_strength="low")
+        )
+        for msgs in messages_list
+    ]
+    enc = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False)
     device = next(model.parameters()).device
     enc = {k: v.to(device) for k, v in enc.items()}
     eot_id = tokenizer.convert_tokens_to_ids("<|eot|>")
     eos_ids = [tid for tid in (eot_id, tokenizer.eos_token_id) if isinstance(tid, int) and tid >= 0]
+    eos_set = set(eos_ids)
 
     def _run():
         with torch.inference_mode():
-            out = model.generate(
+            return model.generate(
                 **enc,
                 max_new_tokens=max_new_tokens,
                 do_sample=True,
                 temperature=0.3,
                 top_p=0.9,
                 eos_token_id=eos_ids or None,
+                pad_token_id=tokenizer.pad_token_id,
             )
-        return out[0, enc["input_ids"].shape[1] :].tolist()
 
     if steer_ctx is not None:
         with steer_ctx:
-            gen_ids = _run()
+            out = _run()
     else:
-        gen_ids = _run()
+        out = _run()
 
-    text = tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
-    return {"text": text, "input_tokens": int(enc["input_ids"].shape[1]), "generated_tokens": len(gen_ids)}
+    prompt_width = enc["input_ids"].shape[1]
+    results = []
+    for i in range(len(prompts)):
+        input_len = int(enc["attention_mask"][i].sum().item())
+        gen_ids = out[i, prompt_width:].tolist()
+        for idx, tid in enumerate(gen_ids):
+            if tid in eos_set or tid == tokenizer.pad_token_id:
+                gen_ids = gen_ids[:idx]
+                break
+        text = tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
+        results.append({"text": text, "input_tokens": input_len, "generated_tokens": len(gen_ids)})
+    return results
 
 
 def evaluate_arm(
@@ -164,6 +185,7 @@ def evaluate_arm(
     sae_directions: dict | None = None,
     steer_strength: float = 0.0,
     steer_layer: int = DEFAULT_LAYER,
+    batch_size: int = 16,
 ) -> dict:
     from transformers import set_seed
 
@@ -172,9 +194,14 @@ def evaluate_arm(
     cases = build_heldout_cases()
     steer_vectors = {}
     if steer_strength > 0.0 and sae is not None and sae_directions is not None:
+        latent_counts: dict[int, int] = {}
+        for spec in sae_directions["archetypes"].values():
+            for row in spec["top_latents"]:
+                latent_counts[row["latent"]] = latent_counts.get(row["latent"], 0) + 1
         for arch in ARCHETYPES:
             arch_spec = sae_directions["archetypes"][arch]
-            top = arch_spec["top_latents"]
+            unique_top = [r for r in arch_spec["top_latents"] if latent_counts.get(r["latent"], 0) == 1]
+            top = unique_top or arch_spec["top_latents"]
             if top:
                 direction = sae.blend_direction(top)
                 scale = float(arch_spec.get("median_resid_norm") or (1.0 / sae.cfg.input_scale))
@@ -182,41 +209,48 @@ def evaluate_arm(
 
     records = []
     for seed in seeds:
-        for case in cases:
-            for voice in ALL_VOICES:
-                set_seed(seed)
-                msgs = build_messages(voice, case["prompt"], include_direction=include_direction)
-                ctx = (
-                    residual_steering(model, steer_layer, steer_vectors[voice])
-                    if voice in steer_vectors
-                    else None
-                )
-                gen = generate_reply(model, tokenizer, msgs, steer_ctx=ctx)
-                lex = lexical_voice_scores(gen["text"])
-                rec = {
-                    "seed": seed,
-                    "case_id": case["id"],
-                    "family": case["family"],
-                    "fact_state": case["fact_state"],
-                    "voice": voice,
-                    "text": gen["text"],
-                    "input_tokens": gen["input_tokens"],
-                    "generated_tokens": gen["generated_tokens"],
-                    "evidence_hit": evidence_cue_hit(gen["text"], case["evidence_cues"]),
-                    "meta_leak": has_meta_leak(gen["text"]),
-                    "lexical_scores": lex,
-                }
-                if sae is not None and sae_directions is not None and gen["text"]:
-                    a_sae, a_res = answer_sae_activations(model, tokenizer, sae, case["prompt"], gen["text"])
-                    rec["sae_scores"] = score_answer_against_directions(a_sae, a_res, sae_directions["archetypes"])
-                records.append(rec)
+        for voice in ALL_VOICES:
+            ctx = (
+                residual_steering(model, steer_layer, steer_vectors[voice])
+                if voice in steer_vectors
+                else None
+            )
+            for start in range(0, len(cases), batch_size):
+                chunk = cases[start : start + batch_size]
+                set_seed(seed * 1000 + start)
+                msgs_list = [build_messages(voice, c["prompt"], include_direction=include_direction) for c in chunk]
+                gens = generate_batch(model, tokenizer, msgs_list, max_new_tokens=160, steer_ctx=ctx)
+                for case, gen in zip(chunk, gens):
+                    lex = lexical_voice_scores(gen["text"])
+                    rec = {
+                        "seed": seed,
+                        "case_id": case["id"],
+                        "family": case["family"],
+                        "fact_state": case["fact_state"],
+                        "voice": voice,
+                        "text": gen["text"],
+                        "input_tokens": gen["input_tokens"],
+                        "generated_tokens": gen["generated_tokens"],
+                        "evidence_hit": evidence_cue_hit(gen["text"], case["evidence_cues"]),
+                        "meta_leak": has_meta_leak(gen["text"]),
+                        "lexical_scores": lex,
+                    }
+                    if sae is not None and sae_directions is not None and gen["text"]:
+                        a_sae, a_res = answer_sae_activations(model, tokenizer, sae, case["prompt"], gen["text"])
+                        rec["sae_scores"] = score_answer_against_directions(a_sae, a_res, sae_directions["archetypes"])
+                    records.append(rec)
         print(f"GLIMMER_ARCHETYPES_{name.upper()}_SEED_DONE", seed, len(cases) * len(ALL_VOICES), flush=True)
 
-    # General-capability probes (untagged neutral prompts)
+    # General-capability probes (untagged neutral prompts, single batch)
     set_seed(seeds[0])
     gen_probes = []
-    for probe in GENERAL_HELDOUT_PROBES:
-        gen = generate_reply(model, tokenizer, [{"role": "user", "content": probe["prompt"]}], max_new_tokens=96)
+    probe_gens = generate_batch(
+        model,
+        tokenizer,
+        [[{"role": "user", "content": p["prompt"]}] for p in GENERAL_HELDOUT_PROBES],
+        max_new_tokens=96,
+    )
+    for probe, gen in zip(GENERAL_HELDOUT_PROBES, probe_gens):
         entry = {
             "id": probe["id"],
             "category": probe["category"],
@@ -234,7 +268,6 @@ def evaluate_arm(
 
 def summarize_arm(records: list[dict], gen_probes: list[dict]) -> dict:
     arch_records = [r for r in records if r["voice"] in ARCHETYPES]
-    # Evidence-update pair consistency: for each (seed, family, voice), both original and changed hit cues AND texts differ
     grouped = {}
     for r in arch_records:
         grouped.setdefault((r["seed"], r["family"], r["voice"]), {})[r["fact_state"]] = r
@@ -267,7 +300,6 @@ def summarize_arm(records: list[dict], gen_probes: list[dict]) -> dict:
         if gen_probes
         else 0.0,
     }
-    # Mechanistic L24 SAE selectivity if SAE scores were computed
     sae_records = [r for r in arch_records if "sae_scores" in r]
     if sae_records:
         neutral_by_key = {
@@ -275,25 +307,44 @@ def summarize_arm(records: list[dict], gen_probes: list[dict]) -> dict:
             for r in records
             if r["voice"] == "neutral" and "sae_scores" in r
         }
-        target_lifts = []
-        offtarget_lifts = []
-        sae_top1 = 0
-        for r in sae_records:
-            base = neutral_by_key.get((r["seed"], r["case_id"]))
-            if not base:
-                continue
-            deltas = {
-                a: r["sae_scores"][a]["sae_weighted"] - base[a]["sae_weighted"]
-                for a in ARCHETYPES
-            }
-            target_lifts.append(deltas[r["voice"]])
-            offtarget_lifts.extend(v for a, v in deltas.items() if a != r["voice"])
-            if deltas[r["voice"]] == max(deltas.values()) and deltas[r["voice"]] > 0:
-                sae_top1 += 1
-        if target_lifts:
-            summary["sae_l24_target_lift"] = round(sum(target_lifts) / len(target_lifts), 5)
-            summary["sae_l24_offtarget_lift"] = round(sum(offtarget_lifts) / len(offtarget_lifts), 5)
-            summary["sae_l24_selectivity_pct"] = round(100.0 * sae_top1 / len(target_lifts), 2)
+        for key_name, prefix in (("sae_weighted", "sae_l24"), ("unique_weighted", "sae_l24_unique")):
+            target_lifts = []
+            offtarget_lifts = []
+            top1 = 0
+            for r in sae_records:
+                base = neutral_by_key.get((r["seed"], r["case_id"]))
+                if not base or key_name not in r["sae_scores"][r["voice"]]:
+                    continue
+                deltas = {
+                    a: r["sae_scores"][a][key_name] - base[a][key_name]
+                    for a in ARCHETYPES
+                }
+                target_lifts.append(deltas[r["voice"]])
+                offtarget_lifts.extend(v for a, v in deltas.items() if a != r["voice"])
+                if deltas[r["voice"]] == max(deltas.values()) and deltas[r["voice"]] > 0:
+                    top1 += 1
+            if target_lifts:
+                summary[f"{prefix}_target_lift"] = round(sum(target_lifts) / len(target_lifts), 5)
+                summary[f"{prefix}_offtarget_lift"] = round(sum(offtarget_lifts) / len(offtarget_lifts), 5)
+                summary[f"{prefix}_selectivity_pct"] = round(100.0 * top1 / len(target_lifts), 2)
+        caa_records = [r for r in sae_records if "caa_cos" in r["sae_scores"][r["voice"]]]
+        if caa_records:
+            caa_top1 = 0
+            caa_target = []
+            caa_off = []
+            for r in caa_records:
+                base = neutral_by_key.get((r["seed"], r["case_id"]))
+                if not base:
+                    continue
+                deltas = {a: r["sae_scores"][a]["caa_cos"] - base[a]["caa_cos"] for a in ARCHETYPES}
+                caa_target.append(deltas[r["voice"]])
+                caa_off.extend(v for a, v in deltas.items() if a != r["voice"])
+                if deltas[r["voice"]] == max(deltas.values()) and deltas[r["voice"]] > 0:
+                    caa_top1 += 1
+            if caa_target:
+                summary["caa_l24_target_lift"] = round(sum(caa_target) / len(caa_target), 5)
+                summary["caa_l24_offtarget_lift"] = round(sum(caa_off) / len(caa_off), 5)
+                summary["caa_l24_selectivity_pct"] = round(100.0 * caa_top1 / len(caa_target), 2)
     return summary
 
 
@@ -310,6 +361,7 @@ def build_parser():
     parser.add_argument("--with-sae", action="store_true", help="Score every reply with frozen Layer-24 Glimmer Scope SAE")
     parser.add_argument("--sae-layer", type=int, default=DEFAULT_LAYER)
     parser.add_argument("--steer-strength", type=float, default=0.0, help="Optional runtime L24 SAE steering strength (base baseline)")
+    parser.add_argument("--batch-size", type=int, default=16, help="Left-padded generation batch size on GPU (default: 16)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=None, help="Single seed (judge CLI flag)")
     parser.add_argument("--seeds", nargs="+", type=int, default=None, help="Multiple seeds (default: 42 43 44)")
@@ -372,6 +424,7 @@ def main():
                 sae_directions=sae_directions,
                 steer_strength=args.steer_strength,
                 steer_layer=args.sae_layer,
+                batch_size=args.batch_size,
             )
             args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print("GLIMMER_ARCHETYPES_SUMMARY", arm_name, json.dumps(payload["arms"][arm_name]["summary"]), flush=True)
@@ -387,7 +440,14 @@ def main():
                 target["path"], local_files_only=True, dtype=torch.bfloat16, device_map={"": 0}
             ).eval()
         payload["arms"]["adapter_archetypes"] = evaluate_arm(
-            "adapter", model, tokenizer, seeds, include_direction=False, sae=sae, sae_directions=sae_directions
+            "adapter",
+            model,
+            tokenizer,
+            seeds,
+            include_direction=False,
+            sae=sae,
+            sae_directions=sae_directions,
+            batch_size=args.batch_size,
         )
         args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print("GLIMMER_ARCHETYPES_SUMMARY", "adapter_archetypes", json.dumps(payload["arms"]["adapter_archetypes"]["summary"]), flush=True)
@@ -403,7 +463,14 @@ def main():
 
     if args.with_base:
         payload["arms"]["base_prompted"] = evaluate_arm(
-            "base", base, tokenizer, seeds, include_direction=True, sae=sae, sae_directions=sae_directions
+            "base",
+            base,
+            tokenizer,
+            seeds,
+            include_direction=True,
+            sae=sae,
+            sae_directions=sae_directions,
+            batch_size=args.batch_size,
         )
         args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print("GLIMMER_ARCHETYPES_SUMMARY", "base_prompted", json.dumps(payload["arms"]["base_prompted"]["summary"]), flush=True)
@@ -420,13 +487,21 @@ def main():
             sae_directions=sae_directions,
             steer_strength=args.steer_strength,
             steer_layer=args.sae_layer,
+            batch_size=args.batch_size,
         )
         args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print("GLIMMER_ARCHETYPES_SUMMARY", steer_arm, json.dumps(payload["arms"][steer_arm]["summary"]), flush=True)
 
     model = PeftModel.from_pretrained(base, target["path"]).eval()
     payload["arms"]["adapter_archetypes"] = evaluate_arm(
-        "adapter", model, tokenizer, seeds, include_direction=False, sae=sae, sae_directions=sae_directions
+        "adapter",
+        model,
+        tokenizer,
+        seeds,
+        include_direction=False,
+        sae=sae,
+        sae_directions=sae_directions,
+        batch_size=args.batch_size,
     )
     args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("GLIMMER_ARCHETYPES_SUMMARY", "adapter_archetypes", json.dumps(payload["arms"]["adapter_archetypes"]["summary"]), flush=True)

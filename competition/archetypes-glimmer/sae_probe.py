@@ -183,16 +183,27 @@ def rank_sae_features(arch_acts, neut_acts, top_k: int = 32) -> list[dict]:
 
 def score_answer_against_directions(answer_sae_vec, answer_resid, direction_specs: dict) -> dict:
     """Project one generated answer's L24 SAE/residual state onto every Jungian archetype axis."""
+    latent_counts: dict[int, int] = {}
+    for spec in direction_specs.values():
+        for row in spec["top_latents"]:
+            latent_counts[row["latent"]] = latent_counts.get(row["latent"], 0) + 1
+
     scores = {}
     for arch, spec in direction_specs.items():
         latents = [row["latent"] for row in spec["top_latents"]]
         weights = [row["mean_diff"] for row in spec["top_latents"]]
         if not latents:
-            scores[arch] = {"sae_weighted": 0.0, "caa_cos": 0.0}
+            scores[arch] = {"sae_weighted": 0.0, "unique_weighted": 0.0, "caa_cos": 0.0}
             continue
         w_sum = sum(abs(w) for w in weights) or 1.0
         sae_val = sum(float(answer_sae_vec[lat]) * w for lat, w in zip(latents, weights)) / w_sum
-        scores[arch] = {"sae_weighted": round(sae_val, 5)}
+        uniq_pairs = [(lat, w) for lat, w in zip(latents, weights) if latent_counts.get(lat, 0) == 1]
+        if uniq_pairs:
+            u_sum = sum(abs(w) for _, w in uniq_pairs) or 1.0
+            uniq_val = sum(float(answer_sae_vec[lat]) * w for lat, w in uniq_pairs) / u_sum
+        else:
+            uniq_val = sae_val
+        scores[arch] = {"sae_weighted": round(sae_val, 5), "unique_weighted": round(uniq_val, 5)}
         if "caa_unit" in spec and answer_resid is not None:
             import torch
 
