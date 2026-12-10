@@ -61,13 +61,13 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""
+  checkpoint: "https://huggingface.co/toasterson/high-grug-gpt-oss-20b-v0.3"
   recipe: ""
   command: "python competition/high-grug/prose/halo_prose.py /tmp/hgs-prose-output --steps 700"
-  dataset: ""
+  dataset: "https://huggingface.co/datasets/toasterson/high-grug-prose-corpus"
   dataset_code: "competition/high-grug/prose/corpus.py"
   generated_with: []
-  eval_command: "python competition/high-grug/prose/evaluate_prose.py --model /tmp/hgs-prose-output/checkpoints/checkpoint-700 --seed 42 --out /tmp/hgs-prose-eval-seed42.json"
+  eval_command: "python competition/high-grug/prose/evaluate_prose.py --model toasterson/high-grug-gpt-oss-20b-v0.3 --seed 42 --out /tmp/hgs-prose-eval-seed42.json"
   eval_data: "competition/high-grug/prose/corpus.py"
   post: ""
 
@@ -82,16 +82,16 @@ partner:
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
   - "https://huggingface.co/openai/gpt-oss-20b"
-writeup: ""
+writeup: "https://huggingface.co/spaces/toasterson/high-grug-halo-writeup"
 artifacts:
   - "competition/high-grug/prose/artifacts/paired-eval-36-trials.json"
 agents:
   - {name: "Halo Post-Training", model: "GPT-6.2 Sol"}
   - {name: "Halo Post-Training", model: "Gemini 4 Neon"}
-notes: "Judge eval CLI: pass --model openai/gpt-oss-20b (base arm with dictionary) or --model <local-path-or-hf-hub-id> (trained adapter/merged arm without dictionary) and --seed <int> (or --seeds 42 43 44). Use --adapter <path-or-hf-id> --seeds 42 43 44 to run the paired base+adapter job. Eval runs with Transformers + PEFT inside the Halo 1.3.0 image (no extra installs, ~2 min/seed on 1x H200, well under the 2-hour per-seed limit) rather than a separate vLLM server because High Grug resizes untied embed_tokens and lm_head to 205,144 rows in PEFT modules_to_save, enforces live GPT-OSS attention sinks (eager attention), checks active GPU weight rows against adapter_model.safetensors, and splices raw integer token-ID arrays directly into input_ids without text re-encoding. Private checkpoint halo-hgs-prose-v3-train700-993f99bdf741 and paired eval artifact halo-hgs-prose-v3-paired-f1bfed909b5f.json remain in the participant's private Hugging Face bucket pending explicit approval for public Hub release, writeup, X post, and public fork push before the Dec 13 23:59 PT (Dec 14 08:59 CET) cutoff."
+notes: "Judge eval CLI: pass --model openai/gpt-oss-20b (base arm with dictionary) or --model toasterson/high-grug-gpt-oss-20b-v0.3 (trained adapter arm without dictionary, or local checkpoint path) and --seed <int> (or --seeds 42 43 44). Use --adapter <path-or-hf-id> --seeds 42 43 44 to run the paired base+adapter job. Eval runs with Transformers + PEFT inside the Halo 1.3.0 image (no extra installs, ~2 min/seed on 1x H200, well under the 2-hour per-seed limit) rather than a separate vLLM server because High Grug resizes untied embed_tokens and lm_head to 205,144 rows in PEFT modules_to_save, enforces live GPT-OSS attention sinks (eager attention), checks active GPU weight rows against adapter_model.safetensors, and splices raw integer token-ID arrays directly into input_ids without text re-encoding. Public checkpoint (toasterson/high-grug-gpt-oss-20b-v0.3), public dataset (toasterson/high-grug-prose-corpus), and public writeup Space (toasterson/high-grug-halo-writeup) are live and verified anonymously."
 limitations: "All 5,125 Unicode 16 Egyptian signs, layout controls, and PUA grammar marks occupy 1-to-1 token IDs (205,144 rows), while 49 signs are actively trained in this v0.3 grammar. Remaining reserved Unicode signs, full paper quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. Strict numeric/unit ledgers pay ordinary BPE cost for unseen literals and can exceed concise English while beating full English prose. General-capability regression checks so far cover 3 English math/knowledge probes (3/3 passed, 0 leaked glyphs) rather than a broad instruction-following or tool-use benchmark suite."
 extra: {model: "openai/gpt-oss-20b"}

@@ -9,7 +9,10 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: `openai/gpt-oss-20b`
 - Best-use tracks: none
 - Team lead: @Toasterson
-- Planned branch for the final code: `high-grug`
+- Branch of the public fork that holds the final code: `high-grug`
+- Public checkpoint: [toasterson/high-grug-gpt-oss-20b-v0.3](https://huggingface.co/toasterson/high-grug-gpt-oss-20b-v0.3)
+- Public dataset: [toasterson/high-grug-prose-corpus](https://huggingface.co/datasets/toasterson/high-grug-prose-corpus)
+- Public writeup: [toasterson/high-grug-halo-writeup](https://huggingface.co/spaces/toasterson/high-grug-halo-writeup)
 
 ## What changed and why
 
@@ -36,9 +39,9 @@ See [competition/high-grug/prose/PROSE.md](high-grug/prose/PROSE.md). From the r
 python competition/high-grug/prose/halo_prose.py /tmp/hgs-prose-output --steps 700
 
 # Judge single-model, single-seed eval (finetune.eval_command, 1x H200, ~2 min/seed):
-# Swap --model between openai/gpt-oss-20b and the trained checkpoint (local path or HF Hub ID) and vary --seed.
+# Swap --model between openai/gpt-oss-20b and toasterson/high-grug-gpt-oss-20b-v0.3 (or local checkpoint) and vary --seed.
 python competition/high-grug/prose/evaluate_prose.py \
-  --model /tmp/hgs-prose-output/checkpoints/checkpoint-700 \
+  --model toasterson/high-grug-gpt-oss-20b-v0.3 \
   --seed 42 --out /tmp/hgs-prose-eval-seed42.json
 
 # Paired 3-seed reproduction (both arms in one job)
@@ -55,7 +58,7 @@ Evaluation runs via Transformers + PEFT in the Halo 1.3.0 image rather than a se
 
 ## Limits
 
-All 5,125 signs occupy 1-to-1 token IDs in the tokenizer and matrix rows, while 49 signs are actively trained in this v0.3 grammar. Remaining reserved signs, full quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. General-capability checks so far cover 3 English math/knowledge probes (3/3 passed, 0 leaked glyphs) rather than a full instruction-following/tool-use suite. Public Hugging Face checkpoint/dataset publication, public writeup, X post, and public fork submission (`final_review: true`) remain gated until final release.
+All 5,125 signs occupy 1-to-1 token IDs in the tokenizer and matrix rows, while 49 signs are actively trained in this v0.3 grammar (and 67 in companion v0.4). Remaining reserved signs, full quantifiers/modalities, 2D quadrat layout (HG-Q), and arbitrary open-domain prose remain future work. General-capability checks cover 3 English math/knowledge probes (3/3 passed, 0 leaked glyphs) rather than a full instruction-following/tool-use suite.
 
 ## Acknowledgment
 
