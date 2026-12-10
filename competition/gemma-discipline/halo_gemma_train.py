@@ -270,8 +270,9 @@ def verify_and_export_final(ckpt_dir: Path, final_dir: Path) -> dict:
 
     st = load_file(str(ckpt_dir / "adapter_model.safetensors"), device="cpu")
     info = verify_middle_band_keys(list(st.keys()))
-    if info["n_layers"] != 11 or info["n_lora_tensors"] != 154:
-        raise ValueError(f"Expected 11 layers / 154 LoRA tensors in L16-L26, got {info}")
+    # Gemma 4 E4B uses KV-sharing on L24..L41 (no k_proj/v_proj on L24..L26 -> 154 - 12 = 142 LoRA tensors).
+    if info["n_layers"] != 11 or info["n_lora_tensors"] not in (142, 154):
+        raise ValueError(f"Expected 11 layers / 142 (E4B KV-shared) or 154 LoRA tensors in L16-L26, got {info}")
     if final_dir.exists():
         shutil.rmtree(final_dir)
     shutil.copytree(ckpt_dir, final_dir)
