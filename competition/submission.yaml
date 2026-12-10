@@ -69,7 +69,7 @@ finetune:
   generated_with: []
   eval_command: "python competition/archetypes-glimmer/eval_archetypes.py --model toasterson/glimmer-archetypes-muse-30b --sae-directions competition/archetypes-glimmer/artifacts/l24-directions.json --with-sae --seed 42 --out /tmp/glimmer-archetypes/eval-seed42.json"
   eval_data: "competition/archetypes-glimmer/archetypes.py"
-  post: ""
+  post: "https://x.com/TheRealToaster/status/2131116821784760825"
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)

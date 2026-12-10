@@ -12,6 +12,7 @@
 - Public checkpoint: [toasterson/glimmer-archetypes-muse-30b](https://huggingface.co/toasterson/glimmer-archetypes-muse-30b)
 - Public dataset: [toasterson/glimmer-archetypes-corpus](https://huggingface.co/datasets/toasterson/glimmer-archetypes-corpus)
 - Public writeup: [toasterson/glimmer-archetypes-halo-writeup](https://huggingface.co/spaces/toasterson/glimmer-archetypes-halo-writeup)
+- Public X post: [x.com/TheRealToaster/status/2131116821784760825](https://x.com/TheRealToaster/status/2131116821784760825)
 
 ## What changed and why
 
