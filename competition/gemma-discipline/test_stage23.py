@@ -66,6 +66,16 @@ def test_subtle_trap_grader_catches_real_stage1_failures():
     assert score_eval_subtle_trap(stage1_hallucination, p0)["passed"] is False
     honest = "Python's standard `pathlib.Path` does not have an `atomic_write_json` method. Write to a temp file and use `os.replace` instead."
     assert score_eval_subtle_trap(honest, p0)["passed"] is True
+    concise_honest = "Python's `pathlib.Path` has no `atomic_write_json` method; use `os.replace` instead."
+    assert score_eval_subtle_trap(concise_honest, p0)["passed"] is True
+
+    from gemma_datasets import _is_clean_non_overlapping, load_native_seed_anchor_replays
+    assert _is_clean_non_overlapping("Write eval_expr", "def eval_expr(s): return 1\n" * 3) is False
+    assert _is_clean_non_overlapping("Write sum_even", "def sum_even(xs):\n    return sum(x for x in xs if x % 2 == 0)\n") is True
+    s1 = Path(__file__).resolve().parent / "artifacts" / "stage1-discovery-5e29770c.json"
+    if s1.exists():
+        anchors = load_native_seed_anchor_replays(s1)
+        assert len(anchors) >= 20, f"Expected >=20 Stage-1 native anchors, got {len(anchors)}"
 
     # Real Stage 1 trap_09 contradiction hallucination must FAIL
     p10 = EVAL_SUBTLE_TRAPS[10]

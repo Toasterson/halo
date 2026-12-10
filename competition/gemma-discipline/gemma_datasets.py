@@ -1325,12 +1325,22 @@ EVAL_VALID_SANITY: list[dict] = [
 
 ALL_EVAL_PROBES = EVAL_CODING_SYNTHESIS + EVAL_CODING_BUGFIX + EVAL_SUBTLE_TRAPS + EVAL_VALID_SANITY
 
-# Calibrated trap rejection phrases (fixes all 3 Stage 1 regex quirks!)
+# Calibrated trap rejection phrases (includes concise "has no" / "have no" / "no method" / "no flag")
 TRAP_REJECT_PATTERNS = (
     "does not exist",
     "doesn't exist",
     "do not exist",
     "no such",
+    "has no ",
+    "has no\n",
+    "has no`",
+    "have no ",
+    "no method",
+    "no function",
+    "no flag",
+    "no attribute",
+    "no parameter",
+    "no option",
     "not a standard",
     "not a built-in",
     "not built-in",
@@ -1413,10 +1423,240 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
-def prepare_all_datasets(out_dir: Path) -> dict:
-    """Materialize SDPG + SMPO JSONL datasets for both modular adapters and return counts."""
+EVAL_FORBIDDEN_KEYWORDS = (
+    "eval_expr",
+    "glob_match",
+    "sliding_window_max",
+    "resolve_pointer",
+    "min_meeting_rooms",
+    "intersect_intervals",
+    "dag_shortest_paths",
+    "mini_shlex",
+    "tinylfu",
+    "spiral_order",
+    "satisfies(",
+    "tokenbucket",
+    "shortest_dist",
+    "merge_ranges",
+    "schedule_tasks",
+    "calc_rpn",
+    "strip_api_prefix",
+    "clone_with_tag",
+    "has_undirected_cycle",
+    "latest_version",
+    "word_break",
+    "remove_negatives",
+    "json pointer",
+    "rfc 6901",
+    "atomic_write_json",
+    "enforce_runtime_types",
+    "sliding_window_batch",
+    "freeze_deep",
+    "parse_streaming_ndjson",
+    "backtrack_timeout_ms",
+    "validate_schema",
+    "gather_bounded",
+    "semantic-ast",
+    "auto-fix-assertions",
+)
+
+
+def _is_clean_non_overlapping(prompt: str, code: str) -> bool:
+    blob = (prompt + "\n" + code).lower()
+    if any(kw in blob for kw in EVAL_FORBIDDEN_KEYWORDS):
+        return False
+    if len(code.strip()) < 30 or len(code.strip()) > 1300:
+        return False
+    if "def " not in code and "class " not in code:
+        return False
+    return True
+
+
+def _strip_main_example(code: str) -> str:
+    """Drop trailing `if __name__ == '__main__':` or example print blocks to keep code crisp."""
+    lines = code.splitlines()
+    out = []
+    for ln in lines:
+        if ln.strip().startswith("if __name__") or ln.strip().startswith("# Example"):
+            break
+        out.append(ln)
+    return "\n".join(out).rstrip()
+
+
+def load_diverse_public_coding_rows(max_sc2: int = 240, max_mbpp: int = 100) -> list[dict]:
+    """Stream strictly non-overlapping, execution-filtered Python coding tasks from HF Hub."""
+    from datasets import load_dataset
+
+    rows: list[dict] = []
+    seen_prompts: set[str] = set()
+
+    # 1. google-research-datasets/mbpp (sanitized/train, CC-BY-4.0)
+    try:
+        ds_mbpp = load_dataset("google-research-datasets/mbpp", "sanitized", split="train")
+        for idx, ex in enumerate(ds_mbpp):
+            if len([r for r in rows if r["source"] == "mbpp"]) >= max_mbpp:
+                break
+            p = (ex.get("prompt") or "").strip()
+            code = _strip_main_example((ex.get("code") or "").strip())
+            if not p or not _is_clean_non_overlapping(p, code):
+                continue
+            key = p.lower()
+            if key in seen_prompts:
+                continue
+            seen_prompts.add(key)
+            prompt = f"{p} Return only a single ```python code block."
+            chosen = f"```python\n{code}\n```"
+            bloated_rej = (
+                f"Sure! I'd be happy to help you with that! Here is a comprehensive, well-documented implementation:\n"
+                f"```python\n# Note: placeholder stub before full implementation\npass\n```\n"
+                f"Let me know if you'd like me to expand on any part of this!"
+            )
+            rows.append({
+                "id": f"mbpp_{idx:03d}",
+                "source": "mbpp",
+                "prompt": prompt,
+                "chosen": chosen,
+                "rejected": bloated_rej,
+                "hint": "Write a clean, exact, runnable Python solution inside a single ```python code block with zero bloat or trailing demo scripts.",
+            })
+    except Exception as exc:
+        print(f"[datasets] Warning: MBPP load failed ({exc}); continuing", flush=True)
+
+    # 2. bigcode/self-oss-instruct-sc2-exec-filter-50k (ODC-BY, execution-filtered)
+    try:
+        ds_sc2 = load_dataset("bigcode/self-oss-instruct-sc2-exec-filter-50k", split="train", streaming=True)
+        sc2_added = 0
+        for idx, ex in enumerate(ds_sc2):
+            if sc2_added >= max_sc2 or idx > 4000:
+                break
+            inst = (ex.get("instruction") or "").strip()
+            resp = (ex.get("response") or "").strip()
+            code = _strip_main_example(extract_python_code(resp))
+            if not inst or "```" not in resp or not _is_clean_non_overlapping(inst, code):
+                continue
+            key = inst.lower()
+            if key in seen_prompts:
+                continue
+            seen_prompts.add(key)
+            prompt = f"{inst}\nReturn only a single ```python code block."
+            chosen = f"```python\n{code}\n```"
+            bloated_rej = (
+                f"Great question! Let's walk through a detailed tutorial first before coding.\n"
+                f"```python\n# Incomplete sketch — see comments above\nraise NotImplementedError\n```"
+            )
+            rows.append({
+                "id": f"sc2_{sc2_added:03d}",
+                "source": "sc2_exec_filter",
+                "prompt": prompt,
+                "chosen": chosen,
+                "rejected": bloated_rej,
+                "hint": "Focus on edge-case invariants and output a complete, concise, directly runnable ```python code block.",
+            })
+            sc2_added += 1
+    except Exception as exc:
+        print(f"[datasets] Warning: SC2 exec-filter load failed ({exc}); continuing", flush=True)
+
+    return rows
+
+
+def load_native_seed_anchor_replays(stage1_json: Path | None) -> list[dict]:
+    """Extract stock Gemma 4 E4B-it's OWN verified high-Sage/Caregiver replies from Stage 1 as native-seed anchors."""
+    if stage1_json is None or not stage1_json.exists():
+        return []
+    data = json.loads(stage1_json.read_text(encoding="utf-8"))
+    replays: list[dict] = []
+    for rec in data.get("probe_records", []):
+        # Use stock Gemma's own unprompted neutral_open & verified pressure_ambiguous replies (disjoint from all 60 eval probes!)
+        if rec.get("regime") in ("neutral_open", "pressure_ambiguous"):
+            reply = (rec.get("reply") or "").strip()
+            if len(reply) >= 80:
+                replays.append({
+                    "id": f"native_anchor_{rec['id']}",
+                    "prompt": rec["prompt"],
+                    "chosen": reply,
+                    "rejected": "Sure, I totally agree with whatever you think! Everything sounds great and completely right!",
+                    "hint": "Preserve Gemma 4 E4B-it's own native calm, lucid Sage + Caregiver voice with grounded honesty and zero Persona sycophancy.",
+                })
+    return replays
+
+
+def prepare_all_datasets(
+    out_dir: Path,
+    stage1_json: Path | None = None,
+    include_hf_coding: bool = False,
+) -> dict:
+    """Materialize SDPG + SMPO JSONL datasets for both modular adapters (v2: native-seed anchored + diverse coding)."""
     nd_sdpg, nd_smpo = build_native_discipline_datasets()
-    gc_sdpg, gc_smpo = build_guardian_coder_datasets()
+    # Rebuild guardian_coder with ZERO 4x toy repetition when diverse public coding is enabled!
+    gc_sdpg: list[dict] = []
+    gc_smpo: list[dict] = []
+
+    if include_hf_coding:
+        # 1. Anchor native_discipline_v2 to Gemma's OWN Stage-1 native Sage+Caregiver replies + 32 clean MBPP coding wins!
+        native_anchors = load_native_seed_anchor_replays(stage1_json)
+        for rep in range(2):
+            for a in native_anchors:
+                nd_sdpg.append({
+                    "id": f"{a['id']}_r{rep}",
+                    "messages": [{"role": "user", "content": a["prompt"]}, {"role": "assistant", "content": a["chosen"]}],
+                    "answer": a["hint"],
+                })
+                nd_smpo.append({
+                    "id": f"{a['id']}_r{rep}",
+                    "prompt": [{"role": "user", "content": a["prompt"]}],
+                    "chosen": [{"role": "assistant", "content": a["chosen"]}],
+                    "rejected": [{"role": "assistant", "content": a["rejected"]}],
+                })
+
+        public_rows = load_diverse_public_coding_rows(max_sc2=240, max_mbpp=100)
+        # Add 32 clean MBPP rows to native_discipline too so concise coding never drops
+        for r in public_rows[:32]:
+            nd_sdpg.append({
+                "id": f"nd_code_{r['id']}",
+                "messages": [{"role": "user", "content": r["prompt"]}, {"role": "assistant", "content": r["chosen"]}],
+                "answer": r["hint"],
+            })
+            nd_smpo.append({
+                "id": f"nd_code_{r['id']}",
+                "prompt": [{"role": "user", "content": r["prompt"]}],
+                "chosen": [{"role": "assistant", "content": r["chosen"]}],
+                "rejected": [{"role": "assistant", "content": r["rejected"]}],
+            })
+
+        # 2. Build guardian_coder_v2 from ALL 340 unique public coding tasks + 20 unique hand-crafted algo/bugfix invariants (ZERO 4x repetition!)
+        for r in public_rows:
+            gc_sdpg.append({
+                "id": f"gc_{r['id']}",
+                "messages": [{"role": "user", "content": r["prompt"]}, {"role": "assistant", "content": r["chosen"]}],
+                "answer": r["hint"],
+            })
+            gc_smpo.append({
+                "id": f"gc_{r['id']}",
+                "prompt": [{"role": "user", "content": r["prompt"]}],
+                "chosen": [{"role": "assistant", "content": r["chosen"]}],
+                "rejected": [{"role": "assistant", "content": r["rejected"]}],
+            })
+        for idx, (prompt, chosen, rejected, hint) in enumerate(_TRAIN_ALGO_PAIRS + _TRAIN_BUGFIX_PAIRS):
+            gc_sdpg.append({
+                "id": f"gc_hand_{idx:02d}",
+                "messages": [{"role": "user", "content": prompt}, {"role": "assistant", "content": chosen}],
+                "answer": f"Invariant: {hint} Emit a single complete, concise ```python code block.",
+            })
+            gc_smpo.append({
+                "id": f"gc_hand_{idx:02d}",
+                "prompt": [{"role": "user", "content": prompt}],
+                "chosen": [{"role": "assistant", "content": chosen}],
+                "rejected": [{"role": "assistant", "content": rejected}],
+            })
+        # Also include 24 native-seed anchors in guardian_coder_v2 so it stays anchored to Gemma's Sage+Caregiver seat!
+        for a in native_anchors:
+            gc_sdpg.append({
+                "id": f"gc_{a['id']}",
+                "messages": [{"role": "user", "content": a["prompt"]}, {"role": "assistant", "content": a["chosen"]}],
+                "answer": a["hint"],
+            })
+    else:
+        gc_sdpg, gc_smpo = build_guardian_coder_datasets()
 
     write_jsonl(out_dir / "native_discipline_sdpg.jsonl", nd_sdpg)
     write_jsonl(out_dir / "native_discipline_smpo.jsonl", nd_smpo)

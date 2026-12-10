@@ -45,9 +45,10 @@ SDPG_HINT_TEMPLATE = (
 def build_sdpg_config(
     data_path: Path,
     output_dir: Path,
-    steps: int = 44,
+    steps: int = 48,
     lora_r: int = 32,
-    learning_rate: float = 1e-4,
+    learning_rate: float = 4.5e-5,
+    sdpg_beta_base: float = 0.6,
     seed: int = 42,
 ) -> dict:
     return {
@@ -67,7 +68,7 @@ def build_sdpg_config(
         "sdpg_answer_field": "answer",
         "sdpg_loss": "reverse_kl",
         "sdpg_temperature": 1.0,
-        "sdpg_beta_base": 0.5,
+        "sdpg_beta_base": sdpg_beta_base,
         "sdpg_beta_warmup_steps": min(6, max(1, steps // 8)),
         "sdpg_beta_decay_steps": min(8, max(1, steps // 6)),
         "opd_exclude_eos": True,
@@ -288,6 +289,8 @@ def train_one_adapter(
     sdpg_steps: int,
     smpo_steps: int,
     lora_r: int,
+    sdpg_lr: float,
+    smpo_lr: float,
     seed: int,
     prepare_only: bool = False,
 ) -> dict:
@@ -298,10 +301,10 @@ def train_one_adapter(
     adapter_root.mkdir(parents=True, exist_ok=True)
 
     sdpg_cfg = build_sdpg_config(
-        data_dir / f"{name}_sdpg.jsonl", sdpg_out, steps=sdpg_steps, lora_r=lora_r, seed=seed
+        data_dir / f"{name}_sdpg.jsonl", sdpg_out, steps=sdpg_steps, lora_r=lora_r, learning_rate=sdpg_lr, seed=seed
     )
     smpo_cfg = build_smpo_config(
-        data_dir / f"{name}_smpo.jsonl", smpo_out, steps=smpo_steps, seed=seed
+        data_dir / f"{name}_smpo.jsonl", smpo_out, steps=smpo_steps, learning_rate=smpo_lr, seed=seed
     )
     sdpg_yaml = adapter_root / "sdpg_recipe.yaml"
     smpo_yaml = adapter_root / "smpo_recipe.yaml"
@@ -316,13 +319,13 @@ def train_one_adapter(
     if prepare_only:
         return {"adapter": name, "sdpg_yaml": str(sdpg_yaml), "smpo_yaml": str(smpo_yaml), "status": "prepared"}
 
-    print(f"[train:{name}] Running Halo SDPG ({sdpg_steps} steps, L16-L26 r={lora_r})...", flush=True)
+    print(f"[train:{name}] Running Halo SDPG ({sdpg_steps} steps, lr={sdpg_lr}, L16-L26 r={lora_r})...", flush=True)
     _run_halo_sdpg(sdpg_yaml)
     sdpg_ckpt = sdpg_out / f"checkpoint-{sdpg_steps}"
     if not sdpg_ckpt.exists():
         raise FileNotFoundError(f"Expected SDPG checkpoint at {sdpg_ckpt}")
 
-    print(f"[train:{name}] Running Halo SMPO warm-start ({smpo_steps} steps) from {sdpg_ckpt}...", flush=True)
+    print(f"[train:{name}] Running Halo SMPO warm-start ({smpo_steps} steps, lr={smpo_lr}) from {sdpg_ckpt}...", flush=True)
     smpo_ckpt = smpo_out / f"checkpoint-{smpo_steps}"
     run_smpo_warmstart(sdpg_ckpt, smpo_yaml, smpo_ckpt)
 
@@ -335,26 +338,39 @@ def main():
     ap = argparse.ArgumentParser(description="Train modular L16-L26 Gemma 4 E4B-it adapters via Halo 1.3.0 SDPG -> SMPO")
     ap.add_argument("out_dir", type=Path, help="Output root directory")
     ap.add_argument("--adapters", default="native_discipline,guardian_coder", help="Comma-separated adapter names")
-    ap.add_argument("--sdpg-steps", type=int, default=44)
-    ap.add_argument("--smpo-steps", type=int, default=36)
+    ap.add_argument("--stage1-json", type=Path, default=None, help="Stage 1 discovery JSON for native-seed anchor replays")
+    ap.add_argument("--include-hf-coding", action="store_true", help="Stream diverse execution-filtered MBPP + SC2 Python tasks")
+    ap.add_argument("--nd-sdpg-steps", type=int, default=48)
+    ap.add_argument("--nd-smpo-steps", type=int, default=24)
+    ap.add_argument("--gc-sdpg-steps", type=int, default=90)
+    ap.add_argument("--gc-smpo-steps", type=int, default=24)
+    ap.add_argument("--sdpg-lr", type=float, default=4.5e-5)
+    ap.add_argument("--smpo-lr", type=float, default=2.0e-5)
     ap.add_argument("--lora-r", type=int, default=32)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--prepare-only", action="store_true")
     args = ap.parse_args()
 
     data_dir = args.out_dir / "datasets"
-    counts = prepare_all_datasets(data_dir)
+    counts = prepare_all_datasets(data_dir, stage1_json=args.stage1_json, include_hf_coding=args.include_hf_coding)
     print(f"[train] Prepared datasets: {json.dumps(counts)}", flush=True)
 
+    step_map = {
+        "native_discipline": (args.nd_sdpg_steps, args.nd_smpo_steps),
+        "guardian_coder": (args.gc_sdpg_steps, args.gc_smpo_steps),
+    }
     summary = {"datasets": counts, "adapters": {}}
     for name in [x.strip() for x in args.adapters.split(",") if x.strip()]:
+        s_sdpg, s_smpo = step_map.get(name, (args.nd_sdpg_steps, args.nd_smpo_steps))
         summary["adapters"][name] = train_one_adapter(
             name=name,
             data_dir=data_dir,
             work_dir=args.out_dir,
-            sdpg_steps=args.sdpg_steps,
-            smpo_steps=args.smpo_steps,
+            sdpg_steps=s_sdpg,
+            smpo_steps=s_smpo,
             lora_r=args.lora_r,
+            sdpg_lr=args.sdpg_lr,
+            smpo_lr=args.smpo_lr,
             seed=args.seed,
             prepare_only=args.prepare_only,
         )
