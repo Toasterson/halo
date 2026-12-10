@@ -61,13 +61,13 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""
+  checkpoint: "https://huggingface.co/toasterson/glimmer-archetypes-muse-30b"
   recipe: ""
   command: "python competition/archetypes-glimmer/halo_archetypes.py /tmp/glimmer-archetypes --band middle --steps 120"
-  dataset: ""
+  dataset: "https://huggingface.co/datasets/toasterson/glimmer-archetypes-corpus"
   dataset_code: "competition/archetypes-glimmer/archetypes.py"
   generated_with: []
-  eval_command: "python competition/archetypes-glimmer/eval_archetypes.py --model /tmp/glimmer-archetypes/checkpoints/checkpoint-120 --sae-directions competition/archetypes-glimmer/artifacts/l24-directions.json --with-sae --seed 42 --out /tmp/glimmer-archetypes/eval-seed42.json"
+  eval_command: "python competition/archetypes-glimmer/eval_archetypes.py --model toasterson/glimmer-archetypes-muse-30b --sae-directions competition/archetypes-glimmer/artifacts/l24-directions.json --with-sae --seed 42 --out /tmp/glimmer-archetypes/eval-seed42.json"
   eval_data: "competition/archetypes-glimmer/archetypes.py"
   post: ""
 
@@ -82,13 +82,13 @@ partner:
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
   - "https://huggingface.co/meta-models/Muse-Glimmer-30B"
   - "https://github.com/kroonen-ai/glimmer-scope"
   - "https://huggingface.co/kroonen-ai/glimmer-scope-saes"
-writeup: ""
+writeup: "https://huggingface.co/spaces/toasterson/glimmer-archetypes-halo-writeup"
 artifacts:
   - "competition/archetypes-glimmer/artifacts/l24-directions.json"
   - "competition/archetypes-glimmer/artifacts/eval-3way-480-trials.json"
@@ -97,6 +97,6 @@ artifacts:
   - "competition/archetypes-glimmer/artifacts/eval-modular-v2-svd.json"
 agents:
   - {name: "Halo Post-Training", model: "Gemini 4 Neon"}
-notes: "Judge eval CLI: pass --model meta-models/Muse-Glimmer-30B (prompted base) or --model <local-path-or-hf-hub-id> (adapter/merged) and --seed <int> (~1.6 min/seed on 1x H200 with batch_size=16, including frozen L24 SAE probing). Private checkpoints in toasterson/halo-runs/glimmer-archetypes/: v1 mid120 (113 MB), full120 ablation (366 MB), modular-v2/{sage,guardian,healer,explorer,heyoka}/final (112.5 MB each, SDPG->SMPO), and composed-heyoka85-healer15 (112.5 MB CPU QR-SVD mix). Public HF release, writeup, X post, and public fork push remain gated until explicit approval before Dec 13 23:59 PT (Dec 14 08:59 CET)."
-limitations: "Corpus has 16 training families and 16 disjoint held-out families plus 8 general-capability probes. In v2 modular evaluation without explicit prompt tags, shorter modular replies (27-38 tok vs 143 tok neutral base) shift Guardian's unique L24 SAE baseline negative relative to verbose neutral base, and some single-voice adapters inherit the base model's gen-inst-1 ('2,4,6') quirk (7/8 vs 8/8 on healer/guardian/50-50). Broader general benchmarks (MMLU/GSM8K) and public checkpoint release remain gated on approval."
+notes: "Judge eval CLI: pass --model meta-models/Muse-Glimmer-30B (prompted base) or --model toasterson/glimmer-archetypes-muse-30b (v1 middle-band L18-L33 adapter, or local checkpoint path) and --seed <int> (~1.6 min/seed on 1x H200 with batch_size=16, including frozen L24 SAE probing). Public Hugging Face model repo toasterson/glimmer-archetypes-muse-30b holds the root v1 L18-L33 adapter (112.5 MB) plus modular-v2/{sage,guardian,healer,explorer,heyoka} and modular-v2/composed-heyoka85-healer15 (112.5 MB each). Public dataset toasterson/glimmer-archetypes-corpus and public writeup Space toasterson/glimmer-archetypes-halo-writeup are live and verified anonymously."
+limitations: "Corpus has 16 training families and 16 disjoint held-out families plus 8 general-capability probes. In v2 modular evaluation without explicit prompt tags, shorter modular replies (27-38 tok vs 143 tok neutral base) shift Guardian's unique L24 SAE baseline negative relative to verbose neutral base, and some single-voice adapters inherit the base model's gen-inst-1 ('2,4,6') quirk (7/8 vs 8/8 on healer/guardian/50-50). Broader general benchmarks (MMLU/GSM8K) remain future work."
 extra: {model: "meta-models/Muse-Glimmer-30B"}

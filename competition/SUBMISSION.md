@@ -9,6 +9,9 @@
 - Best-use tracks: none
 - Team lead: @Toasterson
 - Branch of the public fork that holds the final code: `archetypes-glimmer`
+- Public checkpoint: [toasterson/glimmer-archetypes-muse-30b](https://huggingface.co/toasterson/glimmer-archetypes-muse-30b)
+- Public dataset: [toasterson/glimmer-archetypes-corpus](https://huggingface.co/datasets/toasterson/glimmer-archetypes-corpus)
+- Public writeup: [toasterson/glimmer-archetypes-halo-writeup](https://huggingface.co/spaces/toasterson/glimmer-archetypes-halo-writeup)
 
 ## What changed and why
 
@@ -43,7 +46,7 @@ From the repository root inside `public.ecr.aws/whitecircle/halo:hopper-1.3.0` (
 ```bash
 python competition/archetypes-glimmer/halo_archetypes.py /tmp/glimmer-archetypes --band middle --steps 120
 python competition/archetypes-glimmer/eval_archetypes.py \
-  --model /tmp/glimmer-archetypes/checkpoints/checkpoint-120 \
+  --model toasterson/glimmer-archetypes-muse-30b \
   --sae-directions competition/archetypes-glimmer/artifacts/l24-directions.json --with-sae \
   --seed 42 --out /tmp/glimmer-archetypes/eval-seed42.json
 ```
@@ -65,7 +68,7 @@ python competition/archetypes-glimmer/compose_voices.py \
 
 ## Limits
 
-Evaluation uses 16 disjoint held-out paired-fact families and 8 general-capability probes; broader general benchmarks (MMLU/GSM8K) remain open. In v2 modular evaluation without prompt tags, concise modular replies (`27–38` tok vs. `143` tok verbose neutral base) make Guardian’s unique L24 SAE delta negative relative to neutral base, and several single-voice adapters inherit base’s `gen-inst-1` (`'2,4,6'`) miss (`7/8`). Public Hugging Face checkpoint/dataset publication, public writeup, X post, and public fork submission (`final_review: true`) remain gated on final approval.
+Evaluation uses 16 disjoint held-out paired-fact families and 8 general-capability probes; broader general benchmarks (MMLU/GSM8K) remain future work. In v2 modular evaluation without prompt tags, concise modular replies (`27–38` tok vs. `143` tok verbose neutral base) make Guardian’s unique L24 SAE delta negative relative to neutral base, and several single-voice adapters inherit base’s `gen-inst-1` (`'2,4,6'`) miss (`7/8`).
 
 ## Acknowledgment
 
