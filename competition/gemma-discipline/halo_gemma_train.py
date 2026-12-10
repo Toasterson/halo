@@ -227,18 +227,29 @@ def run_smpo_warmstart(stage1_adapter: Path, smpo_recipe: Path, final_checkpoint
     apply_vision_options(args, model, model_config, processing_class, is_vlm=is_vlm)
     log_model_info(model, tokenizer)
 
+    import inspect
+
+    prep_sig = inspect.signature(prepare_script_preference_data).parameters
+    prep_kwargs = {
+        "is_vlm_data": is_vlm,
+        "generation_max_prompt_length": smpo_config.max_prompt_length,
+    }
+    if "processing_class" in prep_sig:
+        prep_kwargs["processing_class"] = processing_class
     train_dataset, eval_dataset, generate_callback = prepare_script_preference_data(
         args,
         smpo_config,
         ds,
         tokenizer,
-        processing_class=processing_class,
-        is_vlm_data=is_vlm,
-        generation_max_prompt_length=smpo_config.max_prompt_length,
+        **{k: v for k, v in prep_kwargs.items() if k in prep_sig},
     )
     callbacks = configure_balancing_and_build_callbacks(
         args, smpo_config, model, context, generate_callback=generate_callback
     )
+    trainer_sig = inspect.signature(SMPOTrainer.__init__).parameters
+    trainer_extra = distributed_trainer_kwargs(args, parallelism_config, dataset_presharded=dataset_presharded)
+    if "is_vlm" in trainer_sig:
+        trainer_extra["is_vlm"] = is_vlm
     trainer = SMPOTrainer(
         model=model,
         args=smpo_config,
@@ -247,8 +258,7 @@ def run_smpo_warmstart(stage1_adapter: Path, smpo_recipe: Path, final_checkpoint
         processing_class=processing_class,
         peft_config=None,
         callbacks=callbacks,
-        **distributed_trainer_kwargs(args, parallelism_config, dataset_presharded=dataset_presharded),
-        is_vlm=is_vlm,
+        **trainer_extra,
     )
     run_trainer(trainer, context, method_name="SMPO-warmstart", extra_start_log=[f"init: {stage1_adapter}"])
     if not final_checkpoint.exists():
