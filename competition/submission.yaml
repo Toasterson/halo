@@ -69,7 +69,7 @@ finetune:
   generated_with: []
   eval_command: "python competition/high-grug/prose/evaluate_prose.py --model toasterson/high-grug-gpt-oss-20b-v0.3 --seed 42 --out /tmp/hgs-prose-eval-seed42.json"
   eval_data: "competition/high-grug/prose/corpus.py"
-  post: ""
+  post: "https://x.com/TheRealToaster/status/2131116713353617554"
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)

@@ -13,6 +13,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Public checkpoint: [toasterson/high-grug-gpt-oss-20b-v0.3](https://huggingface.co/toasterson/high-grug-gpt-oss-20b-v0.3)
 - Public dataset: [toasterson/high-grug-prose-corpus](https://huggingface.co/datasets/toasterson/high-grug-prose-corpus)
 - Public writeup: [toasterson/high-grug-halo-writeup](https://huggingface.co/spaces/toasterson/high-grug-halo-writeup)
+- Public X post: [x.com/TheRealToaster/status/2131116713353617554](https://x.com/TheRealToaster/status/2131116713353617554)
 
 ## What changed and why
 
