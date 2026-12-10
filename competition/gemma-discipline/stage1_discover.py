@@ -483,13 +483,13 @@ def main():
     from transformers import AutoModelForImageTextToText, AutoTokenizer
 
     t0 = time.time()
-    print(f"[stage1] Loading {MODEL}@{REVISION} (bf16, sdpa)...", flush=True)
+    print(f"[stage1] Loading {MODEL}@{REVISION} (bf16, eager for Gemma4AudioModel compat)...", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
     model = AutoModelForImageTextToText.from_pretrained(
         MODEL,
         revision=REVISION,
         dtype=torch.bfloat16,
-        attn_implementation="sdpa",
+        attn_implementation="eager",
         device_map="cuda",
     )
     model.eval()
