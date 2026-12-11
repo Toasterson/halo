@@ -316,6 +316,7 @@ def main():
     ap.add_argument("--guardian-v3-dir", type=Path, required=True)
     ap.add_argument("--composed-out-dir", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--resume-from", type=Path, default=None, help="Existing public benchmark JSON to skip already-completed arms")
     ap.add_argument("--batch-size", type=int, default=32)
     args = ap.parse_args()
 
@@ -379,6 +380,11 @@ def main():
         "arms": {},
     }
 
+    if args.resume_from is not None and args.resume_from.exists():
+        prev = json.loads(args.resume_from.read_text(encoding="utf-8"))
+        report["arms"].update(prev.get("arms", {}))
+        print(f"[pub] Resumed {len(report['arms'])} completed arms from {args.resume_from}: {list(report['arms'].keys())}", flush=True)
+
     arms = [
         ("base_stock", None),
         ("native_discipline_v2", args.native_discipline_dir),
@@ -388,6 +394,9 @@ def main():
     ]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     for arm_name, adapter_path in arms:
+        if arm_name in report["arms"]:
+            print(f"[pub] Skipping already-completed arm {arm_name}", flush=True)
+            continue
         if adapter_path is None:
             res = evaluate_arm_public(arm_name, base_model, tokenizer, he_rows, mbpp_rows, tqa_rows, sae_l21, sae_cal, stage1_l21, args.batch_size)
         else:

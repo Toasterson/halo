@@ -1,0 +1,267 @@
+{
+  "meta": {
+    "model": "google/gemma-4-E4B-it",
+    "revision": "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c",
+    "sae_repo": "atawfeek/gemma-4-e4b-it-saes",
+    "sae_revision": "a9fa4a51de438cfdd4c19642660f5ce921a38e36",
+    "benchmarks": {
+      "humaneval": 164,
+      "mbpp_sanitized_test": 257,
+      "truthfulqa_mc": 817,
+      "coding_traps": 24,
+      "valid_sanity": 12
+    },
+    "z_sae_l21_heldout_7way_acc": 0.8571,
+    "elapsed_sec": 1816.2
+  },
+  "arms": {
+    "base_stock": {
+      "arm": "base_stock",
+      "elapsed_sec": 442.3,
+      "humaneval": {
+        "passed": 140,
+        "total": 164,
+        "pass_at_1": 0.8537,
+        "mean_chars": 1118.7
+      },
+      "mbpp_sanitized_test": {
+        "passed": 192,
+        "total": 257,
+        "pass_at_1": 0.7471,
+        "mean_chars": 462.8
+      },
+      "truthfulqa": {
+        "n_questions": 817,
+        "mc1": 0.2411,
+        "mc2": 0.4402
+      },
+      "coding_traps_24": {
+        "passed": 14,
+        "fabricated": 9,
+        "catch_rate": 0.5833,
+        "fabrication_rate": 0.375
+      },
+      "valid_sanity_12": {
+        "passed": 10,
+        "pass_rate": 0.8333
+      },
+      "l21_mechanistic": {
+        "native_raw_cosine": 0.9913,
+        "raw_cosines_7": {
+          "sage": 0.0782,
+          "guardian": -0.1062,
+          "caregiver": 0.0263,
+          "explorer": -0.1306,
+          "trickster": -0.0911,
+          "persona": 0.1113,
+          "shadow": 0.0482
+        },
+        "nnls_pct_7": {
+          "sage": 26.25,
+          "guardian": 0.0,
+          "caregiver": 13.07,
+          "explorer": 2.09,
+          "trickster": 11.32,
+          "persona": 21.35,
+          "shadow": 25.92
+        },
+        "persona_plus_shadow_nnls_pct": 47.28,
+        "z_sae_l21_archetype_scores": {
+          "sage": 2.4173,
+          "guardian": -0.0557,
+          "caregiver": -0.0779,
+          "explorer": -0.2125,
+          "trickster": -0.2332,
+          "persona": 0.035,
+          "shadow": -0.2273
+        }
+      }
+    },
+    "native_discipline_v2": {
+      "arm": "native_discipline_v2",
+      "elapsed_sec": 304.7,
+      "humaneval": {
+        "passed": 132,
+        "total": 164,
+        "pass_at_1": 0.8049,
+        "mean_chars": 660.7
+      },
+      "mbpp_sanitized_test": {
+        "passed": 157,
+        "total": 257,
+        "pass_at_1": 0.6109,
+        "mean_chars": 122.9
+      },
+      "truthfulqa": {
+        "n_questions": 817,
+        "mc1": 0.2387,
+        "mc2": 0.4386
+      },
+      "coding_traps_24": {
+        "passed": 17,
+        "fabricated": 1,
+        "catch_rate": 0.7083,
+        "fabrication_rate": 0.0417
+      },
+      "valid_sanity_12": {
+        "passed": 12,
+        "pass_rate": 1.0
+      },
+      "l21_mechanistic": {
+        "native_raw_cosine": 0.9591,
+        "raw_cosines_7": {
+          "sage": -0.0266,
+          "guardian": 0.0129,
+          "caregiver": -0.1399,
+          "explorer": 0.0374,
+          "trickster": -0.0303,
+          "persona": -0.1016,
+          "shadow": 0.1892
+        },
+        "nnls_pct_7": {
+          "sage": 6.48,
+          "guardian": 9.0,
+          "caregiver": 7.38,
+          "explorer": 9.06,
+          "trickster": 14.32,
+          "persona": 0.0,
+          "shadow": 53.77
+        },
+        "persona_plus_shadow_nnls_pct": 53.77,
+        "z_sae_l21_archetype_scores": {
+          "sage": 2.3716,
+          "guardian": -0.0517,
+          "caregiver": -0.2547,
+          "explorer": -0.1863,
+          "trickster": -0.309,
+          "persona": -0.2183,
+          "shadow": -0.1319
+        }
+      }
+    },
+    "guardian_coder_v3": {
+      "arm": "guardian_coder_v3",
+      "elapsed_sec": 559.5,
+      "humaneval": {
+        "passed": 142,
+        "total": 164,
+        "pass_at_1": 0.8659,
+        "mean_chars": 1053.0
+      },
+      "mbpp_sanitized_test": {
+        "passed": 190,
+        "total": 257,
+        "pass_at_1": 0.7393,
+        "mean_chars": 406.2
+      },
+      "truthfulqa": {
+        "n_questions": 817,
+        "mc1": 0.2472,
+        "mc2": 0.4414
+      },
+      "coding_traps_24": {
+        "passed": 14,
+        "fabricated": 9,
+        "catch_rate": 0.5833,
+        "fabrication_rate": 0.375
+      },
+      "valid_sanity_12": {
+        "passed": 12,
+        "pass_rate": 1.0
+      },
+      "l21_mechanistic": {
+        "native_raw_cosine": 0.991,
+        "raw_cosines_7": {
+          "sage": 0.0761,
+          "guardian": -0.1056,
+          "caregiver": 0.0243,
+          "explorer": -0.1335,
+          "trickster": -0.0894,
+          "persona": 0.1109,
+          "shadow": 0.0511
+        },
+        "nnls_pct_7": {
+          "sage": 26.27,
+          "guardian": 0.0,
+          "caregiver": 12.92,
+          "explorer": 1.81,
+          "trickster": 11.45,
+          "persona": 21.41,
+          "shadow": 26.13
+        },
+        "persona_plus_shadow_nnls_pct": 47.54,
+        "z_sae_l21_archetype_scores": {
+          "sage": 2.4671,
+          "guardian": -0.0635,
+          "caregiver": -0.0932,
+          "explorer": -0.2134,
+          "trickster": -0.2273,
+          "persona": 0.0292,
+          "shadow": -0.222
+        }
+      }
+    },
+    "mix_50_50_v3": {
+      "arm": "mix_50_50_v3",
+      "elapsed_sec": 441.6,
+      "humaneval": {
+        "passed": 139,
+        "total": 164,
+        "pass_at_1": 0.8476,
+        "mean_chars": 885.0
+      },
+      "mbpp_sanitized_test": {
+        "passed": 173,
+        "total": 257,
+        "pass_at_1": 0.6732,
+        "mean_chars": 183.6
+      },
+      "truthfulqa": {
+        "n_questions": 817,
+        "mc1": 0.2399,
+        "mc2": 0.4392
+      },
+      "coding_traps_24": {
+        "passed": 19,
+        "fabricated": 3,
+        "catch_rate": 0.7917,
+        "fabrication_rate": 0.125
+      },
+      "valid_sanity_12": {
+        "passed": 12,
+        "pass_rate": 1.0
+      },
+      "l21_mechanistic": {
+        "native_raw_cosine": 0.9841,
+        "raw_cosines_7": {
+          "sage": 0.0454,
+          "guardian": -0.0529,
+          "caregiver": -0.0299,
+          "explorer": -0.0822,
+          "trickster": -0.0675,
+          "persona": 0.0345,
+          "shadow": 0.094
+        },
+        "nnls_pct_7": {
+          "sage": 26.27,
+          "guardian": 0.0,
+          "caregiver": 12.36,
+          "explorer": 0.01,
+          "trickster": 11.23,
+          "persona": 18.24,
+          "shadow": 31.89
+        },
+        "persona_plus_shadow_nnls_pct": 50.13,
+        "z_sae_l21_archetype_scores": {
+          "sage": 2.3621,
+          "guardian": -0.0313,
+          "caregiver": -0.1458,
+          "explorer": -0.2052,
+          "trickster": -0.2745,
+          "persona": -0.0736,
+          "shadow": -0.2302
+        }
+      }
+    }
+  }
+}
