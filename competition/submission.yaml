@@ -1,5 +1,5 @@
 # Halo Competition submission: competition/submission.yaml (ft-gemma).
-# Keep exact template keys and value types; final_review flips to true once public HF repos & X post are live.
+# Keep exact template keys and value types; all public URLs & X post verified HTTP 200.
 
 schema: 1
 
@@ -69,7 +69,7 @@ finetune:
   generated_with: []
   eval_command: "python competition/gemma-discipline/eval_gemma_discipline.py --stage1-json competition/gemma-discipline/artifacts/stage1-discovery-5e29770c.json --model toasterson/gemma-discipline-e4b-it --seed 42 --out /tmp/gemma-discipline/eval-seed42.json"
   eval_data: "competition/gemma-discipline/gemma_datasets.py"
-  post: ""
+  post: "https://x.com/TheRealToaster/status/2131443488101110083"
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)
@@ -82,7 +82,7 @@ partner:
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
   - "https://huggingface.co/google/gemma-4-E4B-it"
@@ -98,6 +98,6 @@ artifacts:
   - "competition/gemma-discipline/artifacts/eval-public-v3-aedd5ef1.json"
 agents:
   - {name: "Halo Post-Training", model: "Gemini 4 Neon"}
-notes: "Public HF model repo toasterson/gemma-discipline-e4b-it holds root mix_50_50_v3 (35.6 MB L16-L26 QR-SVD LoRA) plus modular subfolders native_discipline_v2/, guardian_coder_v3/, mix_50_50_v3/, and mix_30_70_v3/ (142 tensors, 35.6 MB each). final_review stays false until the three public HF repos and X post URL are live and verified HTTP 200."
+notes: "Public HF model repo toasterson/gemma-discipline-e4b-it holds root mix_50_50_v3 (35.6 MB L16-L26 QR-SVD LoRA) plus modular subfolders native_discipline_v2/, guardian_coder_v3/, mix_50_50_v3/, and mix_30_70_v3/ (142 tensors, 35.6 MB each). Public dataset toasterson/gemma-discipline-corpus, public writeup Space toasterson/gemma-discipline-halo-writeup, and X post are live and verified anonymously."
 limitations: "Public coding gains (+1.22 pp HumanEval on guardian_coder_v3, +0.61 pp on mix_30_70_v3) and TruthfulQA gains (+0.61 pp MC1) are noticeable but modest on an already-strong 85.4% HumanEval E4B-it baseline; pure native_discipline_v2 trades MBPP-test recall (74.7% -> 61.1%) for an -89%/-95.8% reduction in API/spec fabrication; and mix_30_70_v3 stopped after HumanEval (85.98%) when prepaid Hugging Face credits reached $0."
 extra: {model: "google/gemma-4-E4B-it"}
